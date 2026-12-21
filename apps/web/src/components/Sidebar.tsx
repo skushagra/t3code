@@ -75,6 +75,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type ContextMenuSource,
+  type ProjectId,
   type ScopedThreadRef,
   type ThreadGroup,
   type ThreadId,
@@ -1678,11 +1679,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
+  // A scratch draft has no space until it is sent, so only real projects' drafts are hidden.
+  const hidesDraftProject = (environmentId: EnvironmentId, projectId: ProjectId) => {
+    if (!visibility.active) return false;
+    const project = projectByKey.get(`${environmentId}:${projectId}`);
+    return (
+      project !== undefined &&
+      project.isScratch !== true &&
+      !visibility.isProjectVisible(environmentId, projectId)
+    );
+  };
   const { draftIds, routeDraftComposer } = useSidebarDrafts(
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
     excludedEnvironmentIds,
+    hidesDraftProject,
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
@@ -2504,6 +2516,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ([draftKey, session]) =>
           session.promotedTo == null &&
           !excludedEnvironmentIds.has(session.environmentId) &&
+          !hidesDraftProject(session.environmentId, session.projectId) &&
           (scopedProjectKeys === null ||
             scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
           (draftTerminalLabel(session, draftTerminalLabels) !== null ||

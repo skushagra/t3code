@@ -1686,7 +1686,9 @@ describe("sidebar workspaces", () => {
   it("shows only the current workspace's chats and follows a chat opened from another", async () => {
     using stack = new DisposableStack();
     const ui = useUiStateStore.getState();
+    const drafts = useComposerDraftStore.getState();
     stack.defer(() => useUiStateStore.setState(ui, true));
+    stack.defer(() => useComposerDraftStore.setState(drafts, true));
     useUiStateStore.setState({
       currentSpace: null,
       sidebarProjectScopeKeys: [],
@@ -1696,6 +1698,11 @@ describe("sidebar workspaces", () => {
     const home = project("home-app");
     const workThread = threadShell(work.id, 0);
     const homeThread = threadShell(home.id, 1);
+    const workDraftId = DraftId.make("work-draft");
+    drafts.setProjectDraftThreadId(scopeProjectRef(work.environmentId, work.id), workDraftId, {
+      threadId: ThreadId.make("work-draft-thread"),
+    });
+    drafts.setPrompt(workDraftId, "Unsent in Work");
     vi.mocked(useProjects).mockReturnValue([work, home]);
     vi.mocked(useQuietThreadShells).mockReturnValue([workThread, homeThread]);
     vi.mocked(useQuietThreadShellSelector).mockImplementation((ref, select) =>
@@ -1749,11 +1756,14 @@ describe("sidebar workspaces", () => {
     await using screen = await render(view());
     const workRow = screen.getByText("Thread 0").first();
     const homeRow = screen.getByText("Thread 1").first();
+    const workDraft = screen.getByTestId("sidebar-draft-row");
     await expect.element(homeRow).toBeInTheDocument();
     await expect.element(workRow).not.toBeInTheDocument();
+    await expect.element(workDraft).not.toBeInTheDocument();
 
     await act(() => useUiStateStore.getState().switchSpace(workRef, "personal", "work"));
     await expect.element(workRow).toBeInTheDocument();
+    await expect.element(workDraft).toBeInTheDocument();
     await expect.element(homeRow).not.toBeInTheDocument();
 
     vi.mocked(useThreadRouteTarget).mockReturnValue({
