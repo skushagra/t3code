@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, SpaceId, ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -21,6 +21,8 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
+    currentSpace: null,
+    sidebarProjectScopeKeysBySpace: {},
     ...overrides,
   };
 }
@@ -93,6 +95,21 @@ describe("parsePersistedState", () => {
       sidebarProjectScopeKeys: [],
       sidebarExcludedEnvironmentIds: ["studio", "offline-host"],
       pullRequestMergeMethod: "merge",
+      currentSpace: null,
+      sidebarProjectScopeKeysBySpace: {},
+    });
+  });
+
+  it("a stored workspace from an older or corrupt state decodes to null", () => {
+    const decode = (currentSpace: unknown) =>
+      parsePersistedState({ currentSpace } as PersistedUiState).currentSpace;
+
+    expect(decode("nope")).toBeNull();
+    expect(decode({ environmentId: "local" })).toBeNull();
+    expect(decode({ environmentId: "", spaceId: "work" })).toBeNull();
+    expect(decode({ environmentId: "local", spaceId: "work" })).toEqual({
+      environmentId: "local",
+      spaceId: "work",
     });
   });
 });
@@ -164,6 +181,38 @@ describe("uiStateStore persistence", () => {
     });
   });
 
+  it("switching workspace keeps each workspace's project filter", async () => {
+    const tab = Object.assign(new EventTarget(), { localStorage: localStorageStub });
+    vi.stubGlobal("window", tab);
+    vi.resetModules();
+    const { useUiStateStore } = await import("./uiStateStore");
+    const environmentId = EnvironmentId.make("local");
+    const work = { environmentId, spaceId: SpaceId.make("work") };
+    const personal = { environmentId, spaceId: SpaceId.make("personal") };
+    const store = useUiStateStore.getState();
+
+    store.setSidebarProjectScopeKeys(["a"]);
+    store.switchSpace(work, "personal", "work");
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+    expect(useUiStateStore.getState().currentSpace).toEqual(work);
+
+    store.setSidebarProjectScopeKeys(["b"]);
+    store.switchSpace(personal, "work", "personal");
+    expect(useUiStateStore.getState()).toMatchObject({
+      currentSpace: personal,
+      sidebarProjectScopeKeys: ["a"],
+      sidebarProjectScopeKeysBySpace: { personal: ["a"], work: ["b"] },
+    });
+
+    persistState(makeUiState({ sidebarProjectScopeKeysBySpace: { other: ["c"] } }));
+    tab.dispatchEvent(new Event("beforeunload"));
+    expect(JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY)!)).toMatchObject({
+      currentSpace: personal,
+      sidebarProjectScopeKeys: ["a"],
+      sidebarProjectScopeKeysBySpace: { other: ["c"], personal: ["a"], work: ["b"] },
+    });
+  });
+
   it("persists raw UI preferences including thread visit markers", () => {
     const state = makeUiState({
       sidebarExcludedEnvironmentIds: [EnvironmentId.make("studio")],
@@ -195,6 +244,8 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKey: null,
       sidebarExcludedEnvironmentIds: ["studio"],
       pullRequestMergeMethod: "merge",
+      currentSpace: null,
+      sidebarProjectScopeKeysBySpace: {},
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,

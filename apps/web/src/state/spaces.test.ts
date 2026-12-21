@@ -1,0 +1,67 @@
+import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
+import { EnvironmentId, ProjectId, SpaceId, type SpaceSnapshot } from "@t3tools/contracts";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createSpaceAtoms } from "./spaces";
+
+const LOCAL = EnvironmentId.make("local");
+const REMOTE = EnvironmentId.make("remote");
+const PROJECT = ProjectId.make("project");
+const PERSONAL = SpaceId.make("personal");
+const WORK = SpaceId.make("work");
+
+function snapshot(projects: ReadonlyArray<readonly [ProjectId, SpaceId]>): SpaceSnapshot {
+  const space = (id: SpaceId, name: string, sortKey: number) => ({
+    id,
+    name,
+    sortKey,
+    createdAt: "2026-12-22T00:00:00.000Z",
+    updatedAt: "2026-12-22T00:00:00.000Z",
+  });
+  return {
+    spaces: [space(PERSONAL, "Personal", 0), space(WORK, "Work", 1)],
+    projects: projects.map(([projectId, spaceId]) => ({ projectId, spaceId })),
+    threads: [],
+  };
+}
+
+describe("createSpaceAtoms", () => {
+  it("a recorded pending mark gives way to later moves, and a failed environment stays unfiltered", () => {
+    const spacesLive = Atom.family((_environmentId: EnvironmentId) =>
+      Atom.make<AsyncResult.AsyncResult<SpaceSnapshot, string>>(AsyncResult.initial()).pipe(
+        Atom.keepAlive,
+      ),
+    );
+    const spaces = createSpaceAtoms({
+      catalogValueAtom: Atom.make({
+        isReady: true,
+        entries: new Map([
+          [LOCAL, { enabled: true }],
+          [REMOTE, { enabled: true }],
+        ]),
+      } as unknown as EnvironmentCatalogState),
+      spacesAtom: spacesLive,
+      primaryEnvironmentIdAtom: Atom.make<EnvironmentId | null>(LOCAL),
+      projectsAtom: Atom.make([]),
+      threadShellsAtom: Atom.make([]),
+    });
+    const registry = AtomRegistry.make();
+    registry.set(spacesLive(LOCAL), AsyncResult.success(snapshot([])));
+    registry.set(spacesLive(REMOTE), AsyncResult.fail("unknown method"));
+    const visibility = () => registry.get(spaces.spaceStateAtom("null")).visibility;
+
+    spaces.markPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "work");
+    expect(visibility().projectSpaceKey(LOCAL, PROJECT)).toBe("work");
+
+    registry.set(spacesLive(LOCAL), AsyncResult.success(snapshot([[PROJECT, WORK]])));
+    expect(registry.get(spaces.pendingSpaceAssignmentsAtom).projects.size).toBe(0);
+
+    // Another client or an agent moves it back.
+    registry.set(spacesLive(LOCAL), AsyncResult.success(snapshot([[PROJECT, PERSONAL]])));
+    expect(visibility().projectSpaceKey(LOCAL, PROJECT)).toBe("personal");
+
+    expect([...registry.get(spaces.spaceSnapshotsAtom).keys()]).toEqual([LOCAL]);
+    expect(visibility().isProjectVisible(REMOTE, PROJECT)).toBe(true);
+  });
+});

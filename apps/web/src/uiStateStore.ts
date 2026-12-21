@@ -1,8 +1,9 @@
 import { Debouncer } from "@tanstack/react-pacer";
-import { EnvironmentId, PullRequestMergeMethod } from "@t3tools/contracts";
+import { EnvironmentId, PullRequestMergeMethod, SpaceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
+import type { SpaceRef } from "@t3tools/client-runtime/state/spaces";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
 const isEnvironmentId = Schema.is(EnvironmentId);
@@ -31,6 +32,8 @@ export interface PersistedUiState {
   sidebarProjectScopeKeys?: string[];
   sidebarExcludedEnvironmentIds?: string[];
   pullRequestMergeMethod?: string;
+  currentSpace?: SpaceRef | null;
+  sidebarProjectScopeKeysBySpace?: Record<string, string[]>;
 }
 
 export interface UiProjectState {
@@ -52,8 +55,14 @@ export interface UiPullRequestState {
   pullRequestMergeMethod: PullRequestMergeMethod;
 }
 
+export interface UiSpaceState {
+  currentSpace: SpaceRef | null;
+  /** Each space's sidebar project filter, keyed by `SwitcherSpace.key`, while another space is current. */
+  sidebarProjectScopeKeysBySpace: Record<string, string[]>;
+}
+
 export interface UiState
-  extends UiProjectState, UiThreadState, UiEndpointState, UiPullRequestState {}
+  extends UiProjectState, UiThreadState, UiEndpointState, UiPullRequestState, UiSpaceState {}
 
 const initialState: UiState = {
   projectExpandedById: {},
@@ -63,6 +72,8 @@ const initialState: UiState = {
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
+  currentSpace: null,
+  sidebarProjectScopeKeysBySpace: {},
 };
 
 const LEGACY_PROJECT_CWD_PREFERENCE_PREFIX = "legacy-project-cwd:";
@@ -100,6 +111,22 @@ function sanitizeOptionalKey(value: unknown): string | null {
 }
 
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
+const isSpaceRef = Schema.is(Schema.Struct({ environmentId: EnvironmentId, spaceId: SpaceId }));
+
+function sanitizeSpaceRef(value: unknown): SpaceRef | null {
+  return isSpaceRef(value) ? { environmentId: value.environmentId, spaceId: value.spaceId } : null;
+}
+
+function sanitizeStringArrayRecord(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object") {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, keys]): Array<[string, string[]]> =>
+      key.length > 0 && Array.isArray(keys) ? [[key, sanitizeStringArray(keys)]] : [],
+    ),
+  );
+}
 
 function sanitizeTimestampRecord(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object") {
@@ -154,6 +181,10 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
+    currentSpace: sanitizeSpaceRef(parsed.currentSpace),
+    sidebarProjectScopeKeysBySpace: sanitizeStringArrayRecord(
+      parsed.sidebarProjectScopeKeysBySpace,
+    ),
   };
 }
 
@@ -207,6 +238,8 @@ export function persistState(state: UiState): boolean {
             ? (state.sidebarProjectScopeKeys[0] ?? null)
             : null,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
+        currentSpace: state.currentSpace,
+        sidebarProjectScopeKeysBySpace: state.sidebarProjectScopeKeysBySpace,
       } satisfies PersistedUiState),
     );
   } catch {
@@ -278,17 +311,58 @@ function setDefaultAdvertisedEndpointKey(state: UiState, key: string | null): Ui
   };
 }
 
+function sameKeys(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((key, index) => key === right[index]);
+}
+
 function setSidebarProjectScopeKeys(state: UiState, projectKeys: readonly string[]): UiState {
   const nextKeys = sanitizeStringArray(projectKeys);
-  if (
-    nextKeys.length === state.sidebarProjectScopeKeys.length &&
-    nextKeys.every((key, index) => key === state.sidebarProjectScopeKeys[index])
-  ) {
+  if (sameKeys(nextKeys, state.sidebarProjectScopeKeys)) {
     return state;
   }
   return {
     ...state,
     sidebarProjectScopeKeys: nextKeys,
+  };
+}
+
+const NO_PROJECT_SCOPE_KEYS: string[] = [];
+
+function switchSpace(
+  state: UiState,
+  next: SpaceRef,
+  fromKey: string | null,
+  toKey: string,
+): UiState {
+  const stashed =
+    fromKey === null ||
+    sameKeys(
+      state.sidebarProjectScopeKeysBySpace[fromKey] ?? NO_PROJECT_SCOPE_KEYS,
+      state.sidebarProjectScopeKeys,
+    )
+      ? state.sidebarProjectScopeKeysBySpace
+      : { ...state.sidebarProjectScopeKeysBySpace, [fromKey]: state.sidebarProjectScopeKeys };
+  const loaded = stashed[toKey] ?? NO_PROJECT_SCOPE_KEYS;
+  const sidebarProjectScopeKeys = sameKeys(loaded, state.sidebarProjectScopeKeys)
+    ? state.sidebarProjectScopeKeys
+    : loaded;
+  const currentSpace =
+    state.currentSpace?.environmentId === next.environmentId &&
+    state.currentSpace.spaceId === next.spaceId
+      ? state.currentSpace
+      : { environmentId: next.environmentId, spaceId: next.spaceId };
+  if (
+    stashed === state.sidebarProjectScopeKeysBySpace &&
+    sidebarProjectScopeKeys === state.sidebarProjectScopeKeys &&
+    currentSpace === state.currentSpace
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    currentSpace,
+    sidebarProjectScopeKeys,
+    sidebarProjectScopeKeysBySpace: stashed,
   };
 }
 
@@ -370,6 +444,8 @@ interface UiStateStore extends UiState {
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
+  /** Keeps the outgoing space's project filter under `fromKey` and restores `toKey`'s. */
+  switchSpace: (next: SpaceRef, fromKey: string | null, toKey: string) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   reorderProjects: (groups: readonly ProjectOrderGroup[], from: number, to: number) => void;
@@ -399,6 +475,10 @@ const debouncedPersistState = new Debouncer(
         ...latest.projectExpandedById,
         ...pendingPreferences.projectExpandedById,
       },
+      sidebarProjectScopeKeysBySpace: {
+        ...latest.sidebarProjectScopeKeysBySpace,
+        ...pendingPreferences.sidebarProjectScopeKeysBySpace,
+      },
     };
     if (persistState(merged)) {
       pendingPreferences = {};
@@ -426,6 +506,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
+  switchSpace: (next, fromKey, toKey) => set((state) => switchSpace(state, next, fromKey, toKey)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
@@ -447,6 +528,16 @@ useUiStateStore.subscribe((state, previous) => {
   }
   if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) {
     pendingPreferences.sidebarProjectScopeKeys = state.sidebarProjectScopeKeys;
+  }
+  if (state.sidebarProjectScopeKeysBySpace !== previous.sidebarProjectScopeKeysBySpace) {
+    const changes: Record<string, string[]> = (pendingPreferences.sidebarProjectScopeKeysBySpace ??=
+      {});
+    for (const [key, keys] of Object.entries(state.sidebarProjectScopeKeysBySpace)) {
+      if (keys !== previous.sidebarProjectScopeKeysBySpace[key]) changes[key] = keys;
+    }
+  }
+  if (state.currentSpace !== previous.currentSpace) {
+    pendingPreferences.currentSpace = state.currentSpace;
   }
   if (state.defaultAdvertisedEndpointKey !== previous.defaultAdvertisedEndpointKey) {
     pendingPreferences.defaultAdvertisedEndpointKey = state.defaultAdvertisedEndpointKey;
