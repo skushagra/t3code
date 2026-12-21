@@ -1734,6 +1734,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
     }),
+    spacesLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:spaces:live",
+      tag: WS_METHODS.spacesSubscribe,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -2099,6 +2103,42 @@ export function createServerEnvironmentAtoms<R, E>(
     deleteHomeWidget: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:home-widget:delete",
       tag: WS_METHODS.homeWidgetsDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    createSpace: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:space:create",
+      tag: WS_METHODS.spacesCreate,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    renameSpace: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:space:rename",
+      tag: WS_METHODS.spacesRename,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    reorderSpaces: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:space:reorder",
+      tag: WS_METHODS.spacesReorder,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    deleteSpace: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:space:delete",
+      tag: WS_METHODS.spacesDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    assignSpaceProjects: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:space:assign-projects",
+      tag: WS_METHODS.spacesAssignProjects,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    assignSpaceThreads: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:space:assign-threads",
+      tag: WS_METHODS.spacesAssignThreads,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
