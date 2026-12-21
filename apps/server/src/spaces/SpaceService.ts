@@ -268,6 +268,14 @@ const make = Effect.gen(function* () {
     "SpaceService.forgetProjects",
   )(function* (ids) {
     if (ids.length === 0) return;
+    // Most deleted projects were never assigned; skipping them spares every client a snapshot.
+    const assigned = yield* storage(
+      sql`SELECT 1 FROM fork_space_projects WHERE ${sql.in("project_id", ids)} LIMIT 1`.pipe(
+        NodeSqliteClient.readOnly,
+      ),
+      "Could not read the projects' workspaces.",
+    );
+    if (assigned.length === 0) return;
     yield* write(
       Effect.forEach(ids, (id) => sql`DELETE FROM fork_space_projects WHERE project_id = ${id}`, {
         discard: true,
@@ -280,6 +288,14 @@ const make = Effect.gen(function* () {
     "SpaceService.forgetThreads",
   )(function* (ids) {
     if (ids.length === 0) return;
+    // Most deleted chats were never assigned; skipping them spares every client a snapshot.
+    const assigned = yield* storage(
+      sql`SELECT 1 FROM fork_space_threads WHERE ${sql.in("thread_id", ids)} LIMIT 1`.pipe(
+        NodeSqliteClient.readOnly,
+      ),
+      "Could not read the chats' workspaces.",
+    );
+    if (assigned.length === 0) return;
     yield* write(
       Effect.forEach(ids, (id) => sql`DELETE FROM fork_space_threads WHERE thread_id = ${id}`, {
         discard: true,

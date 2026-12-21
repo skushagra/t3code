@@ -159,6 +159,7 @@ import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.t
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
+import * as SpaceService from "./spaces/SpaceService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -3388,6 +3389,7 @@ const layerWsRpc = (
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
+        const spaces = yield* SpaceService.SpaceService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -3989,6 +3991,25 @@ const layerWsRpc = (
           [WS_METHODS.homeWidgetsDelete]: (input) =>
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(
               Effect.andThen(homeWidgets.delete(input.id)),
+            ),
+          [WS_METHODS.spacesSubscribe]: (_input) => spaces.subscribeSnapshot(),
+          [WS_METHODS.spacesCreate]: (input) => spaces.create(input),
+          [WS_METHODS.spacesRename]: (input) =>
+            Effect.annotateCurrentSpan({ "space.id": input.spaceId }).pipe(
+              Effect.andThen(spaces.rename(input)),
+            ),
+          [WS_METHODS.spacesReorder]: (input) => spaces.reorder(input),
+          [WS_METHODS.spacesDelete]: (input) =>
+            Effect.annotateCurrentSpan({ "space.id": input.spaceId }).pipe(
+              Effect.andThen(spaces.delete(input)),
+            ),
+          [WS_METHODS.spacesAssignProjects]: (input) =>
+            Effect.annotateCurrentSpan({ "space.id": input.spaceId }).pipe(
+              Effect.andThen(spaces.assignProjects(input)),
+            ),
+          [WS_METHODS.spacesAssignThreads]: (input) =>
+            Effect.annotateCurrentSpan({ "space.id": input.spaceId }).pipe(
+              Effect.andThen(spaces.assignThreads(input)),
             ),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(

@@ -502,6 +502,18 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  Space,
+  SpaceAssignProjectsInput,
+  SpaceAssignThreadsInput,
+  SpaceCreateInput,
+  SpaceDeleteInput,
+  SpaceError,
+  SpaceRenameInput,
+  SpaceReorderInput,
+  SpaceSnapshot,
+  SpaceSubscribeInput,
+} from "./space.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -718,6 +730,13 @@ export const WS_METHODS = {
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
+  spacesSubscribe: "spaces.subscribe",
+  spacesCreate: "spaces.create",
+  spacesRename: "spaces.rename",
+  spacesReorder: "spaces.reorder",
+  spacesDelete: "spaces.delete",
+  spacesAssignProjects: "spaces.assignProjects",
+  spacesAssignThreads: "spaces.assignThreads",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2717,6 +2736,51 @@ const WsHomeWidgetsApplyEditsRpc = Rpc.make(WS_METHODS.homeWidgetsApplyEdits, {
   error: Schema.Union([HomeWidgetError, EnvironmentAuthorizationError]),
 });
 
+const SpaceRpcError = Schema.Union([SpaceError, EnvironmentAuthorizationError]);
+
+const WsSpacesSubscribeRpc = Rpc.make(WS_METHODS.spacesSubscribe, {
+  payload: SpaceSubscribeInput,
+  success: SpaceSnapshot,
+  error: SpaceRpcError,
+  stream: true,
+});
+
+const WsSpacesCreateRpc = Rpc.make(WS_METHODS.spacesCreate, {
+  payload: SpaceCreateInput,
+  success: Space,
+  error: SpaceRpcError,
+});
+
+const WsSpacesRenameRpc = Rpc.make(WS_METHODS.spacesRename, {
+  payload: SpaceRenameInput,
+  success: SpaceSnapshot,
+  error: SpaceRpcError,
+});
+
+const WsSpacesReorderRpc = Rpc.make(WS_METHODS.spacesReorder, {
+  payload: SpaceReorderInput,
+  success: SpaceSnapshot,
+  error: SpaceRpcError,
+});
+
+const WsSpacesDeleteRpc = Rpc.make(WS_METHODS.spacesDelete, {
+  payload: SpaceDeleteInput,
+  success: SpaceSnapshot,
+  error: SpaceRpcError,
+});
+
+const WsSpacesAssignProjectsRpc = Rpc.make(WS_METHODS.spacesAssignProjects, {
+  payload: SpaceAssignProjectsInput,
+  success: SpaceSnapshot,
+  error: SpaceRpcError,
+});
+
+const WsSpacesAssignThreadsRpc = Rpc.make(WS_METHODS.spacesAssignThreads, {
+  payload: SpaceAssignThreadsInput,
+  success: SpaceSnapshot,
+  error: SpaceRpcError,
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2880,6 +2944,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,
+  WsSpacesSubscribeRpc,
+  WsSpacesCreateRpc,
+  WsSpacesRenameRpc,
+  WsSpacesReorderRpc,
+  WsSpacesDeleteRpc,
+  WsSpacesAssignProjectsRpc,
+  WsSpacesAssignThreadsRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
