@@ -16,6 +16,7 @@ import {
 } from "../../navigationHistory";
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { useSpaceState } from "../../state/spaces";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
@@ -42,6 +43,7 @@ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+import { SidebarSpaceSwitcher, SidebarSpaceSwitcherProbe } from "./SidebarSpaceSwitcher";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
@@ -55,6 +57,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const gt = useGT();
+  const hasSpaces = useSpaceState().switcherSpaces.length > 0;
   const backdropVariant = resolveSidebarStageBackdropVariant(
     stageLabel,
     environmentIdentificationMode,
@@ -79,9 +82,20 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label={gt`Toggle main sidebar`}
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
-        <div className="flex shrink-0 items-center gap-1">
-          <SidebarBrand onBackdrop={backdropVariant !== null} />
+      <div
+        className={cn(
+          "relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5",
+          // Below sm the switcher is a full 2rem tall.
+          hasSpaces && "max-sm:py-0",
+        )}
+      >
+        {/* The switcher shows at every width; below md it sits beside the sidebar toggle. */}
+        <div className={cn("flex items-center gap-1", hasSpaces ? "min-w-0" : "shrink-0")}>
+          {hasSpaces ? (
+            <SidebarSpaceSwitcher onBackdrop={backdropVariant !== null} />
+          ) : (
+            <SidebarBrand onBackdrop={backdropVariant !== null} />
+          )}
           {isElectron ? (
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
@@ -108,6 +122,12 @@ export function SidebarBrandWidthProbe({
   isElectron: boolean;
   onWidthChange: (width: number) => void;
 }) {
+  const { switcherSpaces } = useSpaceState();
+  const longestSpaceName = switcherSpaces.reduce<string | null>(
+    (longest, space) =>
+      longest === null || space.name.length > longest.length ? space.name : longest,
+    null,
+  );
   const observeWidth = (probe: HTMLDivElement) => {
     return observeResize(probe, ([entry]) => {
       if (entry) onWidthChange(entry.borderBoxSize[0]?.inlineSize ?? probe.offsetWidth);
@@ -121,7 +141,11 @@ export function SidebarBrandWidthProbe({
       ref={observeWidth}
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
-        <SidebarBrandMark onBackdrop={false} />
+        {longestSpaceName === null ? (
+          <SidebarBrandMark onBackdrop={false} />
+        ) : (
+          <SidebarSpaceSwitcherProbe name={longestSpaceName} />
+        )}
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
     </div>

@@ -13,6 +13,7 @@ import {
   countBlockedBySpace,
   listSwitcherSpaces,
   planProjectSpaceMove,
+  planSpaceDelete,
   resolveCurrentSpace,
   type SpaceSnapshots,
   type SpaceThreadInput,
@@ -194,5 +195,20 @@ describe("planProjectSpaceMove", () => {
       assignments: [{ environmentId: envA, spaceId: "space:work", projectIds: [pA] }],
       missingEnvironmentIds: [envB],
     });
+  });
+});
+
+describe("planSpaceDelete", () => {
+  it("deleting a workspace moves into the same-named target per environment and skips the others", () => {
+    const snapshots: SpaceSnapshots = new Map([
+      [envA, snapshot([personal, work])],
+      [envB, snapshot([space("space:b-work", "Work", 0)])],
+    ]);
+    expect(planSpaceDelete(currentOf(snapshots, "work"), currentOf(snapshots, "personal"))).toEqual(
+      {
+        deletes: [{ environmentId: envA, spaceId: "space:work", moveToSpaceId: "space:personal" }],
+        missingEnvironmentIds: [envB],
+      },
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
   countBlockedBySpace,
   listSwitcherSpaces,
   resolveCurrentSpace,
+  spaceEnvironmentIds,
   spaceNameKey,
   type PendingSpaceAssignments,
   type SpaceRef,
@@ -24,6 +25,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { useUiStateStore } from "../uiStateStore";
+import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentProjects } from "./projects";
 import { serverEnvironment } from "./server";
@@ -236,4 +238,18 @@ export function useSpaceState(): SpaceState {
 
 export function readSpaceState(registry: AtomRegistry.AtomRegistry): SpaceState {
   return registry.get(spaceStateAtom(JSON.stringify(useUiStateStore.getState().currentSpace)));
+}
+
+// Every space mutation needs the same operate scope.
+const spaceOperatePermissionsAtom = environmentAtomList(
+  "web-space-operate-permissions",
+  serverEnvironment.createSpace.permissionAtom,
+);
+
+/** Environments holding spaces where this client may create, rename, reorder and delete them. */
+export function useOperableSpaceEnvironmentIds(): ReadonlySet<EnvironmentId> {
+  const { switcherSpaces } = useSpaceState();
+  const environmentIds = spaceEnvironmentIds(switcherSpaces);
+  const permitted = useAtomValue(spaceOperatePermissionsAtom(environmentIdsKey(environmentIds)));
+  return new Set(environmentIds.filter((_, index) => permitted[index] === true));
 }

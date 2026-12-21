@@ -208,3 +208,48 @@ export function planProjectSpaceMove(input: {
   }
   return { assignments, missingEnvironmentIds };
 }
+
+/** Environments holding any of `spaces`, in switcher order, so the primary comes first. */
+export function spaceEnvironmentIds(spaces: readonly SwitcherSpace[]): readonly EnvironmentId[] {
+  return [...new Set(spaces.flatMap((space) => space.refs.map((ref) => ref.environmentId)))];
+}
+
+/** Each environment's full space order for `spaces.reorder`, taken from a switcher order. */
+export function planSpaceReorder(
+  order: readonly SwitcherSpace[],
+): readonly { environmentId: EnvironmentId; spaceIds: readonly SpaceId[] }[] {
+  const byEnvironment = new Map<EnvironmentId, SpaceId[]>();
+  for (const space of order) {
+    for (const ref of space.refs) {
+      const ids = byEnvironment.get(ref.environmentId) ?? [];
+      ids.push(ref.spaceId);
+      byEnvironment.set(ref.environmentId, ids);
+    }
+  }
+  return [...byEnvironment].map(([environmentId, spaceIds]) => ({ environmentId, spaceIds }));
+}
+
+/** Deletes `space` in each environment into that environment's ref of `target`. */
+export function planSpaceDelete(
+  space: SwitcherSpace,
+  target: SwitcherSpace,
+): {
+  deletes: readonly { environmentId: EnvironmentId; spaceId: SpaceId; moveToSpaceId: SpaceId }[];
+  missingEnvironmentIds: readonly EnvironmentId[];
+} {
+  const deletes: { environmentId: EnvironmentId; spaceId: SpaceId; moveToSpaceId: SpaceId }[] = [];
+  const missingEnvironmentIds: EnvironmentId[] = [];
+  for (const ref of space.refs) {
+    const moveTo = target.refs.find((candidate) => candidate.environmentId === ref.environmentId);
+    if (moveTo) {
+      deletes.push({
+        environmentId: ref.environmentId,
+        spaceId: ref.spaceId,
+        moveToSpaceId: moveTo.spaceId,
+      });
+    } else {
+      missingEnvironmentIds.push(ref.environmentId);
+    }
+  }
+  return { deletes, missingEnvironmentIds };
+}
