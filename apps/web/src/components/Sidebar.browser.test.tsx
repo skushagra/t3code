@@ -23,12 +23,16 @@ import {
   ProviderInstanceId,
   SourceControlProviderKind,
   RunId,
+  SpaceId,
   ThreadId,
   type ScopedThreadRef,
+  type SpaceSnapshot,
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -37,6 +41,7 @@ import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
+import { useFollowShownThreadSpace } from "../hooks/useFollowShownThreadSpace";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
@@ -46,11 +51,13 @@ import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
   useProjects,
+  useQuietThreadShellSelector,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
+import { createSpaceAtoms, useSpaceState } from "../state/spaces";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -71,6 +78,7 @@ vi.mock("../state/assets", { spy: true });
 vi.mock("@t3tools/client-runtime/state/thread-sort", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
+vi.mock("../state/spaces", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
@@ -1666,5 +1674,100 @@ describe("sidebar thread project name", () => {
     await expect
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
+  });
+});
+
+function FollowShownThreadSpace() {
+  useFollowShownThreadSpace();
+  return null;
+}
+
+describe("sidebar workspaces", () => {
+  it("shows only the current workspace's chats and follows a chat opened from another", async () => {
+    using stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    useUiStateStore.setState({
+      currentSpace: null,
+      sidebarProjectScopeKeys: [],
+      sidebarExcludedEnvironmentIds: [],
+    });
+    const work = project("work-app");
+    const home = project("home-app");
+    const workThread = threadShell(work.id, 0);
+    const homeThread = threadShell(home.id, 1);
+    vi.mocked(useProjects).mockReturnValue([work, home]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([workThread, homeThread]);
+    vi.mocked(useQuietThreadShellSelector).mockImplementation((ref, select) =>
+      select([workThread, homeThread].find((thread) => thread.id === ref?.threadId) ?? null),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    stack.defer(() => vi.mocked(useQuietThreadShellSelector).mockRestore());
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+
+    const personalRef = { environmentId: work.environmentId, spaceId: SpaceId.make("personal") };
+    const workRef = { environmentId: work.environmentId, spaceId: SpaceId.make("work") };
+    const space = (spaceId: SpaceId, name: string, sortKey: number) => ({
+      id: spaceId,
+      name,
+      sortKey,
+      createdAt: "2026-12-22T00:00:00.000Z",
+      updatedAt: "2026-12-22T00:00:00.000Z",
+    });
+    // The home project has no row, so it belongs to the first workspace.
+    const snapshot = Atom.make(
+      AsyncResult.success<SpaceSnapshot>({
+        spaces: [space(personalRef.spaceId, "Personal", 0), space(workRef.spaceId, "Work", 1)],
+        projects: [{ projectId: work.id, spaceId: workRef.spaceId }],
+        threads: [],
+      }),
+    );
+    const spaces = createSpaceAtoms({
+      catalogValueAtom: Atom.make({
+        isReady: true,
+        entries: new Map([[work.environmentId, { enabled: true }]]),
+      } as unknown as EnvironmentCatalogState),
+      spacesAtom: () => snapshot,
+      primaryEnvironmentIdAtom: Atom.make<EnvironmentId | null>(work.environmentId),
+      projectsAtom: Atom.make([]),
+      threadShellsAtom: Atom.make([]),
+    });
+    vi.mocked(useSpaceState).mockImplementation(() =>
+      useAtomValue(
+        spaces.spaceStateAtom(JSON.stringify(useUiStateStore((state) => state.currentSpace))),
+      ),
+    );
+    stack.defer(() => vi.mocked(useSpaceState).mockRestore());
+
+    const routeReveal = { observedKey: null, pendingKey: null };
+    const view = () => (
+      <SidebarProvider>
+        <FollowShownThreadSpace />
+        <Sidebar routeReveal={routeReveal} />
+      </SidebarProvider>
+    );
+    await using screen = await render(view());
+    const workRow = screen.getByText("Thread 0").first();
+    const homeRow = screen.getByText("Thread 1").first();
+    await expect.element(homeRow).toBeInTheDocument();
+    await expect.element(workRow).not.toBeInTheDocument();
+
+    await act(() => useUiStateStore.getState().switchSpace(workRef, "personal", "work"));
+    await expect.element(workRow).toBeInTheDocument();
+    await expect.element(homeRow).not.toBeInTheDocument();
+
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(home.environmentId, homeThread.id),
+    });
+    await screen.rerender(view());
+    await expect.element(homeRow).toBeInTheDocument();
+    await expect.element(workRow).not.toBeInTheDocument();
+    expect(useUiStateStore.getState().currentSpace).toEqual(personalRef);
+
+    // Leaving the open chat's workspace sticks.
+    await act(() => useUiStateStore.getState().switchSpace(workRef, "personal", "work"));
+    expect(useUiStateStore.getState().currentSpace).toEqual(workRef);
+    await expect.element(workRow).toBeInTheDocument();
   });
 });
