@@ -276,6 +276,10 @@
       "types": "./src/rpc/index.ts",
       "default": "./src/rpc/index.ts"
     },
+    "./state/spaces": {
+      "types": "./src/state/spaces.ts",
+      "default": "./src/state/spaces.ts"
+    },
     "./state/resume-thread": {
       "types": "./src/state/resumeThread.ts",
       "default": "./src/state/resumeThread.ts"
