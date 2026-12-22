@@ -68,6 +68,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { readProject } from "../state/entities";
+import { readSpaceState } from "../state/spaces";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
@@ -421,6 +422,15 @@ function EventRouter({
       useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
 
       if (readPathname() !== "/") {
+        return;
+      }
+      // Leave "/" to the index route when the bootstrap chat would open outside the current
+      // workspace, or workspaces are still loading. Unmarked, a later welcome retries.
+      const { spacesSettled, visibility } = readSpaceState(appAtomRegistry);
+      if (
+        !spacesSettled ||
+        !visibility.isProjectVisible(payload.environment.environmentId, payload.bootstrapProjectId)
+      ) {
         return;
       }
       if (skipInitialBootstrapNavigationRef.current) {
