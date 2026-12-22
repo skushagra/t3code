@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   planProjectSpaceMove,
+  spaceNameKey,
   type SpaceRef,
   type SpaceThreadInput,
 } from "@t3tools/client-runtime/state/spaces";
@@ -15,7 +16,11 @@ import type { AtomRegistry } from "effect/reactivity";
 
 import { toastManager } from "../components/ui/toast";
 import { serverEnvironment } from "./server";
-import { spaceSnapshotsAtom } from "./spaces";
+import {
+  clearPendingSpaceAssignment,
+  markPendingSpaceAssignment,
+  spaceSnapshotsAtom,
+} from "./spaces";
 
 async function reportFirstFailure(results: readonly AtomCommandResult<unknown, unknown>[]) {
   const failed = results.find(
@@ -44,6 +49,20 @@ export async function moveProjectGroupToSpace(
     targetName,
     snapshots: registry.get(spaceSnapshotsAtom),
   });
+  // Marked before any RPC so the project leaves the old workspace at once; a success is pruned
+  // once the snapshot records it.
+  const nameKey = spaceNameKey(targetName);
+  const markKey = (member: ScopedProjectRef) => `${member.environmentId}:${member.projectId}`;
+  for (const member of members) {
+    markPendingSpaceAssignment(registry, "project", markKey(member), nameKey);
+  }
+  const clearEnvironmentMarks = (environmentId: ScopedProjectRef["environmentId"]) => {
+    for (const member of members) {
+      if (member.environmentId === environmentId) {
+        clearPendingSpaceAssignment(registry, "project", markKey(member));
+      }
+    }
+  };
   const created = await Promise.all(
     missingEnvironmentIds.map((environmentId) =>
       runAtomCommand(
@@ -57,7 +76,10 @@ export async function moveProjectGroupToSpace(
   const toAssign = [...assignments];
   created.forEach((result, index) => {
     const environmentId = missingEnvironmentIds[index]!;
-    if (result._tag !== "Success") return;
+    if (result._tag !== "Success") {
+      clearEnvironmentMarks(environmentId);
+      return;
+    }
     toAssign.push({
       environmentId,
       spaceId: result.value.id,
@@ -76,6 +98,9 @@ export async function moveProjectGroupToSpace(
       ),
     ),
   );
+  assigned.forEach((result, index) => {
+    if (result._tag === "Failure") clearEnvironmentMarks(toAssign[index]!.environmentId);
+  });
   await reportFirstFailure([...created, ...assigned]);
 }
 
@@ -85,14 +110,24 @@ export async function moveScratchThreadToSpace(
   thread: SpaceThreadInput,
   target: SpaceRef,
 ): Promise<void> {
+  const rootThreadId = thread.lineage.rootThreadId ?? thread.id;
+  const markKey = `${target.environmentId}:${rootThreadId}`;
+  const targetName = registry
+    .get(spaceSnapshotsAtom)
+    .get(target.environmentId)
+    ?.spaces.find((space) => space.id === target.spaceId)?.name;
+  if (targetName !== undefined) {
+    markPendingSpaceAssignment(registry, "thread", markKey, spaceNameKey(targetName));
+  }
   const result = await runAtomCommand(
     registry,
     serverEnvironment.assignSpaceThreads,
     {
       environmentId: target.environmentId,
-      input: { spaceId: target.spaceId, threadIds: [thread.lineage.rootThreadId ?? thread.id] },
+      input: { spaceId: target.spaceId, threadIds: [rootThreadId] },
     },
     { label: "space assign threads" },
   );
+  if (result._tag === "Failure") clearPendingSpaceAssignment(registry, "thread", markKey);
   await reportFirstFailure([result]);
 }
