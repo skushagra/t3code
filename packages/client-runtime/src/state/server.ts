@@ -1738,6 +1738,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:spaces:live",
       tag: WS_METHODS.spacesSubscribe,
     }),
+    scratchpadLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:scratchpad:live",
+      tag: WS_METHODS.scratchpadSubscribe,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -2103,6 +2107,36 @@ export function createServerEnvironmentAtoms<R, E>(
     deleteHomeWidget: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:home-widget:delete",
       tag: WS_METHODS.homeWidgetsDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    writeScratchpad: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scratchpad:write",
+      tag: WS_METHODS.scratchpadWrite,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    clearScratchpad: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scratchpad:clear",
+      tag: WS_METHODS.scratchpadClear,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    restoreScratchpadPrevious: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scratchpad:restore",
+      tag: WS_METHODS.scratchpadRestorePrevious,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    setScratchpadSettings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scratchpad:settings",
+      tag: WS_METHODS.scratchpadSetSettings,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    saveScratchpadAs: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scratchpad:save-as",
+      tag: WS_METHODS.scratchpadSaveAs,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
