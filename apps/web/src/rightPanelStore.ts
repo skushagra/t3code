@@ -33,6 +33,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "scratchpad",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -60,6 +61,7 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  | { id: "scratchpad"; kind: "scratchpad" }
   | {
       id: "files";
       kind: "files";
@@ -355,6 +357,8 @@ const singletonSurface = (
   switch (kind) {
     case "diff":
       return { id: "diff", kind };
+    case "scratchpad":
+      return { id: "scratchpad", kind };
     case "files":
       return { id: "files", kind };
     case "pull-requests":

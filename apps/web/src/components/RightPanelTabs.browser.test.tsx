@@ -83,6 +83,8 @@ function panel(
     onAddPullRequest: noop,
     onAddPullRequests: noop,
     onAddDevice: noop,
+    onAddScratchpad: noop,
+    scratchpadAvailable: true,
     browserAvailable: true,
     terminalAvailable: true,
     diffAvailable: true,
@@ -191,6 +193,37 @@ describe("add surface launcher", () => {
       expect(onAddFiles).toHaveBeenCalledTimes(1);
     });
     await expect.element(menu).not.toBeInTheDocument();
+  });
+});
+
+describe("scratchpad launcher action", () => {
+  it("lists Scratchpad with shortcut N, and disables it with 'Send a message first' when unavailable", async () => {
+    const onAddScratchpad = vi.fn();
+    const launcher = (scratchpadAvailable: boolean) => (
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        open
+        surfaces={[]}
+        activeSurfaceId={null}
+        onAddScratchpad={onAddScratchpad}
+        scratchpadAvailable={scratchpadAvailable}
+      >
+        {null}
+      </RightPanelTabs>
+    );
+    await using screen = await render(launcher(true));
+    const row = () => screen.getByRole("button", { name: /Scratchpad/ });
+    await expect.element(row()).toBeVisible();
+    expect(row().element().querySelector("kbd")?.textContent).toBe("N");
+    await userEvent.keyboard("n");
+    expect(onAddScratchpad).toHaveBeenCalledTimes(1);
+
+    await screen.rerender(launcher(false));
+    await expect.element(row()).toHaveAttribute("aria-disabled", "true");
+    await row().hover();
+    await expect.element(page.getByText("Send a message first")).toBeVisible();
+    await userEvent.keyboard("n");
+    expect(onAddScratchpad).toHaveBeenCalledTimes(1);
   });
 });
 

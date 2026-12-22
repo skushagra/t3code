@@ -59,6 +59,7 @@ import {
   Volume2Icon,
   VolumeOffIcon,
   WorkflowIcon,
+  NotebookPen,
 } from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -116,6 +117,7 @@ import {
   useSharedPullRequestSummary,
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanelShell";
@@ -152,6 +154,8 @@ export interface RightPanelTabsProps {
   selectionScope?: string | null;
   surfaces: readonly RightPanelSurface[];
   environmentId: EnvironmentId | null;
+  /** The panel's chat; absent where the panel has none. */
+  threadId?: ThreadId | null;
   activeSurfaceId: string | null;
   pendingSurfaceIds: ReadonlySet<string>;
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
@@ -183,6 +187,7 @@ export interface RightPanelTabsProps {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  onAddScratchpad: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -194,6 +199,7 @@ export interface RightPanelTabsProps {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  scratchpadAvailable: boolean;
   subagentsAvailable?: boolean;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
   sideChatAvailable?: boolean;
@@ -227,6 +233,7 @@ const SURFACE_DISABLED_REASONS = {
   device: msg("Devices are only available from a thread."),
   subagents: msg("This thread has no subagents yet."),
   sideChat: msg("Side chats start after the first message."),
+  scratchpad: msg("Send a message first"),
 } as const;
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
@@ -254,6 +261,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   device: msg("Available from a thread."),
   subagents: msg("No subagents in this thread yet."),
   sideChat: msg("Available after the first message."),
+  scratchpad: msg("Send a message first"),
 } as const;
 
 type TabContextMenuAction =
@@ -377,6 +385,7 @@ function RightPanelEmptyState(props: {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  onAddScratchpad: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -388,6 +397,7 @@ function RightPanelEmptyState(props: {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  scratchpadAvailable: boolean;
   subagentsAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
@@ -455,6 +465,14 @@ function RightPanelEmptyState(props: {
       available: props.deviceAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
+    },
+    {
+      label: msg("Scratchpad"),
+      icon: NotebookPen,
+      shortcut: "N",
+      available: props.scratchpadAvailable,
+      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.scratchpad),
+      onClick: props.onAddScratchpad,
     },
     ...(props.onAddSubagents
       ? [
@@ -666,6 +684,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "scratchpad":
+      return resolve(msg("Scratchpad"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -746,6 +766,7 @@ function SurfaceIcon({
   previewCapturedUrl,
   theme,
   environmentId,
+  threadId,
   pullRequestStatusSeed,
   subagentsStatus,
 }: {
@@ -754,6 +775,7 @@ function SurfaceIcon({
   previewCapturedUrl: string | null;
   theme: "light" | "dark";
   environmentId: EnvironmentId | null;
+  threadId: ThreadId | null;
   pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
 }) {
@@ -762,6 +784,8 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
+    case "scratchpad":
+      return <ScratchpadTabIcon environmentId={environmentId} threadId={threadId} />;
     case "files":
       return <Files className="size-3 shrink-0" />;
     case "file":
@@ -870,6 +894,29 @@ function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId:
           aria-hidden
         />
       )}
+    </>
+  );
+}
+
+/** Dotted while the agent can read and write the pad. */
+function ScratchpadTabIcon(props: {
+  environmentId: EnvironmentId | null;
+  threadId: ThreadId | null;
+}) {
+  const shared = useEnvironmentQuery(
+    props.environmentId === null || props.threadId === null
+      ? null
+      : serverEnvironment.scratchpadLive({
+          environmentId: props.environmentId,
+          input: { threadId: props.threadId },
+        }),
+  ).data?.agentAccess;
+  return (
+    <>
+      <NotebookPen className="size-3 shrink-0" />
+      {shared ? (
+        <span className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-info" aria-hidden />
+      ) : null}
     </>
   );
 }
@@ -1075,6 +1122,7 @@ function RightPanelTab(
     previewCapturedUrl: string | null;
     theme: "light" | "dark";
     environmentId: EnvironmentId | null;
+    threadId: ThreadId | null;
     pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
     subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
     renaming: boolean;
@@ -1144,6 +1192,7 @@ function RightPanelTab(
           previewCapturedUrl={props.previewCapturedUrl}
           theme={props.theme}
           environmentId={props.environmentId}
+          threadId={props.threadId}
           pullRequestStatusSeed={props.pullRequestStatusSeed}
           subagentsStatus={props.subagentsStatus}
         />
@@ -1428,6 +1477,14 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       available: props.deviceAvailable,
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
+    },
+    {
+      label: msg("Scratchpad"),
+      icon: NotebookPen,
+      shortcut: "N",
+      available: props.scratchpadAvailable,
+      disabledReason: messages(SURFACE_DISABLED_REASONS.scratchpad),
+      onClick: props.onAddScratchpad,
     },
     ...(props.onAddSubagents
       ? [
@@ -1816,6 +1873,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       previewCapturedUrl={favicon.capturedUrl}
                       theme={resolvedTheme}
                       environmentId={props.environmentId}
+                      threadId={props.threadId ?? null}
                       pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
                       subagentsStatus={props.subagentsStatus}
                       renaming={renamingDevice === surface.id}
@@ -1999,6 +2057,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            onAddScratchpad={props.onAddScratchpad}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
@@ -2008,6 +2067,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
+            scratchpadAvailable={props.scratchpadAvailable}
             subagentsAvailable={props.subagentsAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}

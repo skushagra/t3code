@@ -45,6 +45,7 @@ const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
 const DiffPanel = lazy(() => import("../DiffPanel"));
+const ScratchpadPanel = lazy(() => import("../scratchpad/ScratchpadPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
@@ -104,6 +105,11 @@ interface RightPanelSurfaceContentProps {
   readonly terminal: RightPanelTerminalProps;
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
+  readonly scratchpad: {
+    readonly threadTitle: string;
+    /** Null for a chat without a project. */
+    readonly projectRoot: string | null;
+  };
   readonly files: RightPanelFileProps;
   readonly sideChatParentPanel: SideChatParentPanel;
   readonly onBackToSubagents?: (() => void) | undefined;
@@ -287,6 +293,18 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
             composerDraftTarget={props.composerDraftTarget}
             workspaceMutationId={props.workspaceRevision}
             visible={visible}
+          />
+        </Suspense>
+      );
+    case "scratchpad":
+      return (
+        <Suspense fallback={null}>
+          <ScratchpadPanel
+            key={scopedThreadKey(threadRef)}
+            environmentId={threadRef.environmentId}
+            threadId={threadRef.threadId}
+            threadTitle={props.scratchpad.threadTitle}
+            projectRoot={props.scratchpad.projectRoot}
           />
         </Suspense>
       );
