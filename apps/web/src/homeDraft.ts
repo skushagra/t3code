@@ -7,7 +7,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { preferVisibleProjects, type SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
+import type { SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 
@@ -36,8 +36,12 @@ export function pickHomeProject(input: {
   spacesSettled?: boolean;
 }): EnvironmentProject | null {
   if (input.spacesSettled === false) return null;
-  const projects = input.visibility
-    ? preferVisibleProjects(input.projects, input.visibility)
+  // Strict: an empty workspace has no home project, rather than borrowing another one's.
+  const { visibility } = input;
+  const projects = visibility?.active
+    ? input.projects.filter((project) =>
+        visibility.isProjectVisible(project.environmentId, project.id),
+      )
     : input.projects;
   const recentProjects = sortScopedProjectsForSidebar(
     projects.filter((project) => project.archivedAt == null),

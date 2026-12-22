@@ -202,16 +202,20 @@ export function buildSpaceVisibility(input: {
     isThreadVisible: (thread) => matches(threadSpaceKey(thread)),
   };
 }
+
 /** The chat in the main pane: a server thread, or a draft (judged by its project). */
 export type ShownChat =
   | { readonly kind: "thread"; readonly thread: SpaceThreadInput }
   | {
-      readonly kind: "project";
+      readonly kind: "draft";
       readonly environmentId: EnvironmentId;
       readonly projectId: ProjectId;
     };
 
-/** Whether switching to `toKey` leaves `chat` in another space. Compares keys, so a space the snapshot has not listed yet hides everything. */
+/**
+ * Whether switching to `toKey` leaves `chat` in another space. Compares keys, so a space the
+ * snapshot has not listed yet hides everything.
+ */
 export function isShownChatHiddenIn(
   visibility: SpaceVisibility,
   toKey: string,

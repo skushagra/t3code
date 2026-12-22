@@ -6,6 +6,10 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import type { AtomRegistry } from "effect/reactivity";
 
+import {
+  getAppModalReturnThreadTarget,
+  isAppModalPage,
+} from "../components/sidebar/mainAppLocation";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
@@ -13,7 +17,11 @@ import { readThreadShell } from "./entities";
 import { readSpaceState } from "./spaces";
 
 function readShownChat(router: AnyRouter): ShownChat | null {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+  const modalOpen = router.state.matches.some((match) => isAppModalPage(match.pathname));
+  // Settings and Usage render over the chat that opened them; that chat is still the shown one.
+  const target = modalOpen
+    ? getAppModalReturnThreadTarget()
+    : resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
   if (target?.kind === "server") {
     const thread = readThreadShell(target.threadRef);
     return thread === null ? null : { kind: "thread", thread };
@@ -22,13 +30,13 @@ function readShownChat(router: AnyRouter): ShownChat | null {
     const draft = useComposerDraftStore.getState().getDraftSession(target.draftId);
     return draft === null
       ? null
-      : { kind: "project", environmentId: draft.environmentId, projectId: draft.projectId };
+      : { kind: "draft", environmentId: draft.environmentId, projectId: draft.projectId };
   }
   return null;
 }
 
 /**
- * Every workspace switch goes through here. A chat left open from the previous workspace would
+ * Switches made by the user go through here. A chat left open from the previous workspace would
  * sit in the main pane and later pull the user back, so it is replaced by the home route.
  */
 export function switchSpace(

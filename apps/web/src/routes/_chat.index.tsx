@@ -70,6 +70,9 @@ function IndexDraftLanding() {
     (starting || phase === "connected") &&
     expectsPrimaryEnvironment();
   const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
+  // An enabled remote that never connects must not keep the home blank.
+  const spacesWaitedOut = useDeadlinePassed(spacesSettled ? null : deadline);
+  const spacesReady = spacesSettled || spacesWaitedOut;
 
   const homeProject = pickHomeProject({
     projects,
@@ -77,7 +80,7 @@ function IndexDraftLanding() {
     connectedEnvironmentIds: connected,
     primary,
     visibility,
-    spacesSettled,
+    spacesSettled: spacesReady,
   });
   const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
   const attempt = startState.retryRequest;
@@ -117,7 +120,7 @@ function IndexDraftLanding() {
     ) : null;
   }
   // A pending environment or unloaded workspaces cannot prove the workspace is empty.
-  return bootstrapped && spacesSettled ? <NoProjectsHero /> : null;
+  return bootstrapped && spacesReady ? <NoProjectsHero /> : null;
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

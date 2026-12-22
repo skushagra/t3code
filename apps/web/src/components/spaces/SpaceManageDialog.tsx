@@ -19,7 +19,11 @@ import { type KeyboardEvent, useId, useState } from "react";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
 import { switchSpace } from "../../state/spaceSwitch";
-import { useOperableSpaceEnvironmentIds, useSpaceState } from "../../state/spaces";
+import {
+  useOperableSpaceEnvironmentIds,
+  useSpaceState,
+  waitForSpaceListed,
+} from "../../state/spaces";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useUiStateStore } from "../../uiStateStore";
 import { textDirection } from "~/textDirection";
@@ -113,10 +117,13 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
     if (created?._tag !== "Success" || environmentId === undefined) return;
     setNewName("");
     if (mode === "create") {
+      const ref = { environmentId, spaceId: created.value.id };
+      // Until the snapshot lists it, the new space resolves to the first one and would show its chats.
+      await waitForSpaceListed(appAtomRegistry, ref);
       switchSpace(
         appAtomRegistry,
         router,
-        { environmentId, spaceId: created.value.id },
+        ref,
         current?.key ?? null,
         spaceNameKey(created.value.name),
       );

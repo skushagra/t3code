@@ -38,7 +38,7 @@ interface SpaceState {
   readonly blockedByKey: ReadonlyMap<string, number>;
   /**
    * False while the stored current space's environment is still loading its spaces. A failed or
-   * unsupported subscription counts as settled, so an older server never blocks.
+   * unsupported subscription, or an environment that is not enabled, counts as settled.
    */
   readonly spacesSettled: boolean;
 }
@@ -119,11 +119,22 @@ export function createSpaceAtoms(input: {
         scratchProjectKeys: get(scratchProjectKeysAtom),
         pending: get(pendingSpaceAssignmentsAtom),
       });
-      const spacesSettled =
-        stored === null || !AsyncResult.isInitial(get(input.spacesAtom(stored.environmentId)));
-      return { switcherSpaces, current, visibility, spacesSettled };
+      return { switcherSpaces, current, visibility };
     }).pipe(Atom.withLabel(`web-space-visibility:${storedKey}`));
   });
+
+  // Its own atom, so a push to the spaces result that leaves the answer alone rebuilds nothing.
+  const spacesSettledAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make((get): boolean => {
+      if (environmentId === null) return true;
+      // A removed or disabled environment never reports, so it cannot block.
+      for (const enabledId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+        if (enabledId === environmentId)
+          return !AsyncResult.isInitial(get(input.spacesAtom(environmentId)));
+      }
+      return true;
+    }).pipe(Atom.withLabel(`web-spaces-settled:${environmentId}`)),
+  );
 
   const blockedBySpaceAtom = Atom.family((storedKey: string) =>
     Atom.make((get): ReadonlyMap<string, number> => {
@@ -138,6 +149,9 @@ export function createSpaceAtoms(input: {
   const spaceStateAtom = Atom.family((storedKey: string) =>
     Atom.make((get): SpaceState => ({
       ...get(spaceVisibilityAtom(storedKey)),
+      spacesSettled: get(
+        spacesSettledAtom((JSON.parse(storedKey) as SpaceRef | null)?.environmentId ?? null),
+      ),
       blockedByKey: get(blockedBySpaceAtom(storedKey)),
     })).pipe(Atom.withLabel(`web-space-state:${storedKey}`)),
   );
@@ -244,4 +258,29 @@ export function useOperableSpaceEnvironmentIds(): ReadonlySet<EnvironmentId> {
   const environmentIds = spaceEnvironmentIds(switcherSpaces);
   const permitted = useAtomValue(spaceOperatePermissionsAtom(environmentIdsKey(environmentIds)));
   return new Set(environmentIds.filter((_, index) => permitted[index] === true));
+}
+
+/** Resolves once the snapshots list `ref`, or after `timeoutMs`. */
+export function waitForSpaceListed(
+  registry: AtomRegistry.AtomRegistry,
+  ref: SpaceRef,
+  timeoutMs = 5_000,
+): Promise<void> {
+  const listed = () =>
+    registry
+      .get(spaceSnapshotsAtom)
+      .get(ref.environmentId)
+      ?.spaces.some((space) => space.id === ref.spaceId) === true;
+  if (listed()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      unsubscribe();
+      clearTimeout(timer);
+      resolve();
+    };
+    const unsubscribe = registry.subscribe(spaceSnapshotsAtom, () => {
+      if (listed()) finish();
+    });
+    const timer = setTimeout(finish, timeoutMs);
+  });
 }

@@ -26,7 +26,7 @@ function snapshot(projects: ReadonlyArray<readonly [ProjectId, SpaceId]>): Space
   };
 }
 
-function setup() {
+function setup(enabled: readonly EnvironmentId[] = [LOCAL]) {
   const spacesLive = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<AsyncResult.AsyncResult<SpaceSnapshot, string>>(AsyncResult.initial()).pipe(
       Atom.keepAlive,
@@ -35,7 +35,7 @@ function setup() {
   const spaces = createSpaceAtoms({
     catalogValueAtom: Atom.make({
       isReady: true,
-      entries: new Map([[LOCAL, { enabled: true }]]),
+      entries: new Map(enabled.map((id) => [id, { enabled: true }])),
     } as unknown as EnvironmentCatalogState),
     spacesAtom: spacesLive,
     primaryEnvironmentIdAtom: Atom.make<EnvironmentId | null>(LOCAL),
@@ -101,14 +101,16 @@ describe("createSpaceAtoms", () => {
     expect(registry.get(spaces.spaceStateAtom(JSON.stringify(gone))).current?.key).toBe("personal");
   });
 
-  it("spaces are unsettled only while the stored space's environment is still loading", () => {
-    const { spaces, registry } = setup();
+  it("spaces are unsettled only while the stored space's enabled environment is still loading", () => {
     const stored = (environmentId: EnvironmentId) =>
       JSON.stringify({ environmentId, spaceId: WORK });
-    const settled = (key: string) => registry.get(spaces.spaceStateAtom(key)).spacesSettled;
-    expect(settled(stored(LOCAL))).toBe(true);
-    expect(settled(JSON.stringify(null))).toBe(true);
-    // REMOTE has no snapshot yet: its spacesLive atom is still initial.
-    expect(settled(stored(REMOTE))).toBe(false);
+    const withRemote = setup([LOCAL, REMOTE]);
+    const settled = ({ spaces, registry }: ReturnType<typeof setup>, key: string) =>
+      registry.get(spaces.spaceStateAtom(key)).spacesSettled;
+    expect(settled(withRemote, stored(LOCAL))).toBe(true);
+    expect(settled(withRemote, JSON.stringify(null))).toBe(true);
+    expect(settled(withRemote, stored(REMOTE))).toBe(false);
+    // Not enabled (removed or disabled): it never reports, so it cannot block.
+    expect(settled(setup(), stored(REMOTE))).toBe(true);
   });
 });

@@ -323,7 +323,7 @@ describe("isShownChatHiddenIn", () => {
 
   it("judges a draft by its project, and a space not yet listed hides every chat", () => {
     const draft = (projectId: string) => ({
-      kind: "project" as const,
+      kind: "draft" as const,
       environmentId: envA,
       projectId: ProjectId.make(projectId),
     });
