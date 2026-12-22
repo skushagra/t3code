@@ -23966,5 +23966,8 @@
   "3c5f5e578db75d62": "Switch workspace",
   "4949cacf70aa0af8": "New workspace…",
   "81491c1cb1dd3afc": "Manage workspaces…",
-  "9f174fbe3b805ab3": "Move project to workspace…"
+  "9f174fbe3b805ab3": "Move project to workspace…",
+  "63db782c43e404e6": "Next workspace",
+  "28051d13f86562db": "Previous workspace",
+  "9a3f54c0b4137918": ["Switch to workspace ", ["n"]]
 }
