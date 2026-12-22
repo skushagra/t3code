@@ -112,6 +112,7 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { assignNewScratchThreadToCurrentSpace } from "../../state/spaceMoves";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
@@ -1724,6 +1725,14 @@ export function useComposerSend(input: ComposerSendInput) {
         baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
+      // Marked before the thread's shell lands, or the follow hook would see it unassigned.
+      const scratchAssignment =
+        isLocalDraftThread && activeProjectIsScratch
+          ? assignNewScratchThreadToCurrentSpace(
+              appAtomRegistry,
+              scopeThreadRef(environmentId, threadIdForSend),
+            )
+          : null;
       const launch = startThreadTurn({
         environmentId,
         input: {
@@ -1776,8 +1785,10 @@ export function useComposerSend(input: ComposerSendInput) {
       const startResult = await startPromise;
       if (startResult._tag === "Failure") {
         failure = startResult;
+        scratchAssignment?.cancel();
       } else {
         turnStartSucceeded = true;
+        void scratchAssignment?.commit();
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

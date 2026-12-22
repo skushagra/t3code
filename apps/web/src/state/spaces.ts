@@ -13,14 +13,14 @@ import {
   listSwitcherSpaces,
   resolveCurrentSpace,
   spaceEnvironmentIds,
-  spaceNameKey,
   type PendingSpaceAssignments,
   type SpaceRef,
   type SpaceSnapshots,
   type SpaceVisibility,
   type SwitcherSpace,
+  withoutRecordedAssignments,
 } from "@t3tools/client-runtime/state/spaces";
-import type { EnvironmentId, SpaceId, SpaceSnapshot } from "@t3tools/contracts";
+import type { EnvironmentId, SpaceSnapshot } from "@t3tools/contracts";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -61,29 +61,6 @@ function sameCounts(previous: ReadonlyMap<string, number>, next: ReadonlyMap<str
     if (previous.get(key) !== count) return false;
   }
   return true;
-}
-
-function withoutRecorded(
-  pending: PendingSpaceAssignments,
-  snapshots: SpaceSnapshots,
-): PendingSpaceAssignments {
-  if (pending.projects.size === 0 && pending.threads.size === 0) return pending;
-  const projects = new Map(pending.projects);
-  const threads = new Map(pending.threads);
-  for (const [environmentId, snapshot] of snapshots) {
-    const nameKeyById = new Map(
-      snapshot.spaces.map((space) => [space.id, spaceNameKey(space.name)]),
-    );
-    const dropRecorded = (entries: Map<string, string>, id: string, spaceId: SpaceId) => {
-      const key = `${environmentId}:${id}`;
-      if (entries.get(key) === nameKeyById.get(spaceId)) entries.delete(key);
-    };
-    for (const row of snapshot.projects) dropRecorded(projects, row.projectId, row.spaceId);
-    for (const row of snapshot.threads) dropRecorded(threads, row.threadId, row.spaceId);
-  }
-  return projects.size === pending.projects.size && threads.size === pending.threads.size
-    ? pending
-    : { projects, threads };
 }
 
 export function createSpaceAtoms(input: {
@@ -162,9 +139,12 @@ export function createSpaceAtoms(input: {
 
   // Once the snapshot records a mark, the mark goes: kept, it would hide a later move made
   // elsewhere. A registry subscription does this so it never waits on a mounted reader.
-  function prunePending(registry: AtomRegistry.AtomRegistry): void {
+  // `fresh` is a local change: another mark may sit on a space still being created.
+  function prunePending(registry: AtomRegistry.AtomRegistry, fresh = false): void {
     const pending = registry.get(pendingSpaceAssignmentsAtom);
-    const next = withoutRecorded(pending, registry.get(spaceSnapshotsAtom));
+    const next = withoutRecordedAssignments(pending, registry.get(spaceSnapshotsAtom), {
+      dropUnnamed: !fresh,
+    });
     if (next !== pending) registry.set(pendingSpaceAssignmentsAtom, next);
     const unwatch = pendingWatchers.get(registry);
     if (next.projects.size === 0 && next.threads.size === 0) {
@@ -191,7 +171,7 @@ export function createSpaceAtoms(input: {
     if (nameKey === null) entries.delete(key);
     else entries.set(key, nameKey);
     registry.set(pendingSpaceAssignmentsAtom, { ...pending, [field]: entries });
-    prunePending(registry);
+    prunePending(registry, true);
   }
 
   return {
@@ -208,12 +188,17 @@ export function createSpaceAtoms(input: {
       key: string,
       nameKey: string,
     ) => setPending(registry, kind, key, nameKey),
-    /** For an assignment whose RPC failed. */
+    /** For an assignment whose RPC failed; a newer mark for the same item is left alone. */
     clearPendingSpaceAssignment: (
       registry: AtomRegistry.AtomRegistry,
       kind: PendingKind,
       key: string,
-    ) => setPending(registry, kind, key, null),
+      expectedNameKey: string,
+    ) => {
+      const pending = registry.get(pendingSpaceAssignmentsAtom);
+      if (pending[kind === "project" ? "projects" : "threads"].get(key) !== expectedNameKey) return;
+      setPending(registry, kind, key, null);
+    },
   };
 }
 

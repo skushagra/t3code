@@ -41,6 +41,7 @@ import { useScratchProject } from "~/hooks/useScratchProject";
 import { newProjectId } from "~/lib/utils";
 import { readThreadShells, useProjects, waitForProject } from "~/state/entities";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { assignNewProjectToCurrentSpace } from "~/state/spaceMoves";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
 import { allReachableShellsLiveAtom, environmentShell } from "~/state/shell";
@@ -264,6 +265,10 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       return;
     }
     void suggestAppAccessForRemote(environmentId, remoteUrl);
+    void assignNewProjectToCurrentSpace(appAtomRegistry, {
+      environmentId,
+      projectId: result.value.projectId,
+    });
     const project = await waitForProject(
       scopeProjectRef(environmentId, result.value.projectId),
       5_000,

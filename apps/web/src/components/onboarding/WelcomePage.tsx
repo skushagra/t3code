@@ -96,6 +96,7 @@ import {
   useManagedPolicy,
 } from "../../state/managedPolicy";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { assignNewProjectToCurrentSpace } from "../../state/spaceMoves";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
 import { environmentProvidersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
@@ -1828,6 +1829,7 @@ function useProjectImport({
             }
             continue;
           }
+          void assignNewProjectToCurrentSpace(appAtomRegistry, { environmentId, projectId });
         }
 
         if (!hasAccess()) {

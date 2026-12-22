@@ -23,6 +23,7 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
 import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { assignNewScratchThreadToCurrentSpace } from "../../state/spaceMoves";
 import { threadEnvironment } from "../../state/threads";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -178,8 +179,14 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             ]),
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
-            start: (targetThreadId) => {
-              return startThreadTurn({
+            start: async (targetThreadId) => {
+              const scratchAssignment = project.isScratch
+                ? assignNewScratchThreadToCurrentSpace(
+                    appAtomRegistry,
+                    scopeThreadRef(environmentId, targetThreadId),
+                  )
+                : null;
+              const result = await startThreadTurn({
                 environmentId,
                 input: {
                   threadId: targetThreadId,
@@ -220,6 +227,9 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   createdAt: createdAt,
                 },
               });
+              if (result._tag === "Failure") scratchAssignment?.cancel();
+              else void scratchAssignment?.commit();
+              return result;
             },
             openThread: (threadId) =>
               void navigate({

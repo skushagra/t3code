@@ -26,6 +26,27 @@ function snapshot(projects: ReadonlyArray<readonly [ProjectId, SpaceId]>): Space
   };
 }
 
+function setup() {
+  const spacesLive = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<AsyncResult.AsyncResult<SpaceSnapshot, string>>(AsyncResult.initial()).pipe(
+      Atom.keepAlive,
+    ),
+  );
+  const spaces = createSpaceAtoms({
+    catalogValueAtom: Atom.make({
+      isReady: true,
+      entries: new Map([[LOCAL, { enabled: true }]]),
+    } as unknown as EnvironmentCatalogState),
+    spacesAtom: spacesLive,
+    primaryEnvironmentIdAtom: Atom.make<EnvironmentId | null>(LOCAL),
+    projectsAtom: Atom.make([]),
+    threadShellsAtom: Atom.make([]),
+  });
+  const registry = AtomRegistry.make();
+  registry.set(spacesLive(LOCAL), AsyncResult.success(snapshot([])));
+  return { spaces, registry };
+}
+
 describe("createSpaceAtoms", () => {
   it("a recorded pending mark gives way to later moves, and a failed environment stays unfiltered", () => {
     const spacesLive = Atom.family((_environmentId: EnvironmentId) =>
@@ -63,5 +84,20 @@ describe("createSpaceAtoms", () => {
 
     expect([...registry.get(spaces.spaceSnapshotsAtom).keys()]).toEqual([LOCAL]);
     expect(visibility().isProjectVisible(REMOTE, PROJECT)).toBe(true);
+  });
+
+  it("clearing a mark leaves a newer mark for the same item alone", () => {
+    const { spaces, registry } = setup();
+    spaces.markPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "personal");
+    spaces.clearPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "work");
+    expect(registry.get(spaces.pendingSpaceAssignmentsAtom).projects.size).toBe(1);
+    spaces.clearPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "personal");
+    expect(registry.get(spaces.pendingSpaceAssignmentsAtom).projects.size).toBe(0);
+  });
+
+  it("a stored current space that no longer exists resolves to the first space by sort key", () => {
+    const { spaces, registry } = setup();
+    const gone = { environmentId: LOCAL, spaceId: SpaceId.make("deleted") };
+    expect(registry.get(spaces.spaceStateAtom(JSON.stringify(gone))).current?.key).toBe("personal");
   });
 });

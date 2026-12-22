@@ -80,6 +80,51 @@ export interface PendingSpaceAssignments {
   readonly threads: ReadonlyMap<string, string>;
 }
 
+/**
+ * Drops marks the snapshots have caught up with, and marks whose name no longer names a space
+ * in their environment (renamed or deleted, so they could never be recorded). Environments
+ * without a snapshot keep their marks. `dropUnnamed: false` keeps the second kind, for a mark
+ * just set on a space that is still being created.
+ */
+export function withoutRecordedAssignments(
+  pending: PendingSpaceAssignments,
+  snapshots: SpaceSnapshots,
+  options: { readonly dropUnnamed?: boolean } = {},
+): PendingSpaceAssignments {
+  if (pending.projects.size === 0 && pending.threads.size === 0) return pending;
+  const projects = new Map(pending.projects);
+  const threads = new Map(pending.threads);
+  for (const [environmentId, snapshot] of snapshots) {
+    const nameKeyById = new Map(
+      snapshot.spaces.map((space) => [space.id, spaceNameKey(space.name)]),
+    );
+    const nameKeys = new Set(nameKeyById.values());
+    const prefix = `${environmentId}:`;
+    const dropUnnamed = options.dropUnnamed ?? true;
+    const prune = <T extends { readonly spaceId: SpaceId }>(
+      entries: Map<string, string>,
+      rows: readonly T[],
+      id: (row: T) => string,
+    ) => {
+      const recorded = new Map(rows.map((row) => [id(row), nameKeyById.get(row.spaceId)]));
+      for (const [key, nameKey] of entries) {
+        if (!key.startsWith(prefix)) continue;
+        if (
+          (dropUnnamed && !nameKeys.has(nameKey)) ||
+          recorded.get(key.slice(prefix.length)) === nameKey
+        ) {
+          entries.delete(key);
+        }
+      }
+    };
+    prune(projects, snapshot.projects, (row) => row.projectId);
+    prune(threads, snapshot.threads, (row) => row.threadId);
+  }
+  return projects.size === pending.projects.size && threads.size === pending.threads.size
+    ? pending
+    : { projects, threads };
+}
+
 export interface SpaceVisibility {
   readonly active: boolean;
   /** Name key of the owning space, or null when the environment has no spaces (visible). */

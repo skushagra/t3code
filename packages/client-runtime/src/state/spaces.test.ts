@@ -15,6 +15,7 @@ import {
   planProjectSpaceMove,
   planSpaceDelete,
   resolveCurrentSpace,
+  withoutRecordedAssignments,
   type SpaceSnapshots,
   type SpaceThreadInput,
 } from "./spaces.ts";
@@ -210,5 +211,42 @@ describe("planSpaceDelete", () => {
         missingEnvironmentIds: [envB],
       },
     );
+  });
+});
+
+describe("withoutRecordedAssignments", () => {
+  const pendingOf = (projects: Array<[string, string]>, threads: Array<[string, string]> = []) => ({
+    projects: new Map(projects),
+    threads: new Map(threads),
+  });
+
+  it("keeps a mark until the snapshot records it, then drops it", () => {
+    const pending = pendingOf([[`${envA}:p1`, "work"]]);
+    const unrecorded: SpaceSnapshots = new Map([[envA, snapshot([personal, work])]]);
+    expect(withoutRecordedAssignments(pending, unrecorded)).toBe(pending);
+    const recorded: SpaceSnapshots = new Map([
+      [envA, snapshot([personal, work], [["p1", "space:work"]], [])],
+    ]);
+    expect(withoutRecordedAssignments(pending, recorded).projects.size).toBe(0);
+  });
+
+  it("drops a mark whose name no longer names a space in its environment", () => {
+    const pending = pendingOf([[`${envA}:p1`, "gone"]], [[`${envA}:t1`, "gone"]]);
+    const snapshots: SpaceSnapshots = new Map([[envA, snapshot([personal, work])]]);
+    const next = withoutRecordedAssignments(pending, snapshots);
+    expect(next.projects.size).toBe(0);
+    expect(next.threads.size).toBe(0);
+  });
+
+  it("keeps a mark of a space still being created when asked to", () => {
+    const pending = pendingOf([[`${envA}:p1`, "gone"]]);
+    const snapshots: SpaceSnapshots = new Map([[envA, snapshot([personal, work])]]);
+    expect(withoutRecordedAssignments(pending, snapshots, { dropUnnamed: false })).toBe(pending);
+  });
+
+  it("keeps marks of environments without a snapshot", () => {
+    const pending = pendingOf([[`${envB}:p1`, "gone"]]);
+    const snapshots: SpaceSnapshots = new Map([[envA, snapshot([personal])]]);
+    expect(withoutRecordedAssignments(pending, snapshots)).toBe(pending);
   });
 });

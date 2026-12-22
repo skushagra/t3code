@@ -10,7 +10,9 @@ import { useMessages, msg } from "gt-react";
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";
 
 import { newProjectId } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProjects, waitForProject } from "../state/entities";
+import { assignNewProjectToCurrentSpace } from "../state/spaceMoves";
 import { readEnvironment, useEnvironmentConnectedWithConfig } from "../state/environments";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { projectEnvironment } from "../state/projects";
@@ -77,6 +79,7 @@ export function useOpenLocalWorkspace() {
             ? error
             : new Error(m(msg("T3 Code could not add the project.")));
         }
+        void assignNewProjectToCurrentSpace(appAtomRegistry, { environmentId, projectId });
         return projectId;
       },
       waitForProject: async (projectRef) => {

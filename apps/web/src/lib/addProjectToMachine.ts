@@ -18,6 +18,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 import { environmentProjectClonesAtom } from "../state/projectClones";
 import { projectEnvironment } from "../state/projects";
+import { assignNewProjectToCurrentSpace } from "../state/spaceMoves";
 import { sourceControlEnvironment } from "../state/sourceControl";
 
 /** Matches the server's read cap: a larger file would arrive truncated. */
@@ -197,6 +198,7 @@ export async function addProjectToMachine(
     }
   }
   void suggestAppAccessForRemote(input.target.environmentId, input.remoteUrl);
+  void assignNewProjectToCurrentSpace(appAtomRegistry, targetRef);
   if (reads.length === 0 && !options) return projectId;
 
   const finish = async () => {

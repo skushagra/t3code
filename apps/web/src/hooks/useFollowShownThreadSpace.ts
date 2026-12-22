@@ -23,6 +23,15 @@ export function useFollowShownThreadSpace(): void {
       target?.refs.find((candidate) => candidate.environmentId === threadRef?.environmentId) ??
       target?.refs[0];
     if (!target || !ref) return;
+    // StrictMode runs the effect twice on one stale render; a second switch would overwrite the
+    // sidebar filter the first one saved.
+    const live = useUiStateStore.getState().currentSpace;
+    if (
+      live &&
+      target.refs.some((r) => r.environmentId === live.environmentId && r.spaceId === live.spaceId)
+    ) {
+      return;
+    }
     useUiStateStore.getState().switchSpace(ref, current?.key ?? null, target.key);
   });
   // Re-runs for another chat or a new space, not for a switch: one made while a chat is open sticks.

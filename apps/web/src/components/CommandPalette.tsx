@@ -132,7 +132,9 @@ import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
+import { assignNewProjectToCurrentSpace } from "../state/spaceMoves";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
@@ -2524,6 +2526,10 @@ function OpenCommandPaletteDialog(props: {
       }
       return;
     }
+    void assignNewProjectToCurrentSpace(appAtomRegistry, {
+      environmentId: input.environmentId,
+      projectId,
+    });
 
     const navigationResult = await settlePromise(() =>
       openAddedProject(
@@ -2853,6 +2859,10 @@ function OpenCommandPaletteDialog(props: {
       addProjectCloneFlow.environmentId,
       addProjectCloneFlow.remoteUrl,
     );
+    void assignNewProjectToCurrentSpace(appAtomRegistry, {
+      environmentId: addProjectCloneFlow.environmentId,
+      projectId: startResult.value.projectId,
+    });
     const palette = useCommandPaletteStore.getState();
     if (
       palette.session !== paletteAtStart.session ||
