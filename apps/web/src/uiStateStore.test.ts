@@ -211,6 +211,16 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKeys: ["a"],
       sidebarProjectScopeKeysBySpace: { other: ["c"], personal: ["a"], work: ["b"] },
     });
+
+    // Keys are workspace names, which can be prototype property names.
+    store.switchSpace(work, "personal", "constructor");
+    store.setSidebarProjectScopeKeys(["d"]);
+    store.switchSpace(personal, "__proto__", "toString");
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+    tab.dispatchEvent(new Event("beforeunload"));
+    expect(
+      JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY)!).sidebarProjectScopeKeysBySpace,
+    ).toMatchObject({ ["__proto__"]: ["d"] });
   });
 
   it("renaming a workspace keeps its saved project filter", async () => {

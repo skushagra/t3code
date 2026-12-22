@@ -328,6 +328,11 @@ function setSidebarProjectScopeKeys(state: UiState, projectKeys: readonly string
 
 const NO_PROJECT_SCOPE_KEYS: string[] = [];
 
+// Keys are user-chosen workspace names, so "constructor" or "__proto__" must not reach the prototype.
+function savedProjectScopeKeys(saved: Record<string, string[]>, key: string): string[] {
+  return Object.hasOwn(saved, key) ? saved[key]! : NO_PROJECT_SCOPE_KEYS;
+}
+
 function switchSpace(
   state: UiState,
   next: SpaceRef,
@@ -337,12 +342,12 @@ function switchSpace(
   const stashed =
     fromKey === null ||
     sameKeys(
-      state.sidebarProjectScopeKeysBySpace[fromKey] ?? NO_PROJECT_SCOPE_KEYS,
+      savedProjectScopeKeys(state.sidebarProjectScopeKeysBySpace, fromKey),
       state.sidebarProjectScopeKeys,
     )
       ? state.sidebarProjectScopeKeysBySpace
       : { ...state.sidebarProjectScopeKeysBySpace, [fromKey]: state.sidebarProjectScopeKeys };
-  const loaded = stashed[toKey] ?? NO_PROJECT_SCOPE_KEYS;
+  const loaded = savedProjectScopeKeys(stashed, toKey);
   const sidebarProjectScopeKeys = sameKeys(loaded, state.sidebarProjectScopeKeys)
     ? state.sidebarProjectScopeKeys
     : loaded;
@@ -551,10 +556,14 @@ useUiStateStore.subscribe((state, previous) => {
     pendingPreferences.sidebarProjectScopeKeys = state.sidebarProjectScopeKeys;
   }
   if (state.sidebarProjectScopeKeysBySpace !== previous.sidebarProjectScopeKeysBySpace) {
+    // No prototype, so a workspace named "__proto__" is stored as a key like any other.
     const changes: Record<string, string[]> = (pendingPreferences.sidebarProjectScopeKeysBySpace ??=
-      {});
+      Object.create(null));
     for (const [key, keys] of Object.entries(state.sidebarProjectScopeKeysBySpace)) {
-      if (keys !== previous.sidebarProjectScopeKeysBySpace[key]) {
+      if (
+        !Object.hasOwn(previous.sidebarProjectScopeKeysBySpace, key) ||
+        keys !== previous.sidebarProjectScopeKeysBySpace[key]
+      ) {
         changes[key] = keys;
         pendingRemovedSpaceScopeKeys.delete(key);
       }
