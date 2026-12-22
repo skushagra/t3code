@@ -14,6 +14,7 @@ import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
+import { useSpaceState } from "../../state/spaces";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { textDirection } from "../../textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -615,8 +616,9 @@ function CheckoutScopeMenu({ value, groups, onChange }: SettingsScopeMenuProps) 
 
 function ProjectScopeMenu({ value, groups, environments, onChange }: SettingsScopeMenuProps) {
   const gt = useGT();
+  const { visibility } = useSpaceState();
   const selected = groups.find((group) => group.projectKey === value.project);
-  const filteredGroups = projectScopeMenuGroups(groups, value);
+  const filteredGroups = projectScopeMenuGroups(groups, value, visibility);
   return (
     <ScopeMenu
       ariaLabel={gt`Project scope`}

@@ -1,4 +1,6 @@
+import type { SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
 import { fileDisplayName } from "@t3tools/shared/path";
+import { filterGroupsToSpace } from "../CommandPaletteLookups";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { EnvironmentPresentation } from "../../state/environments";
 import type { ResolvedSettingsScope, SettingsScopeSearch } from "./settingsScope";
@@ -87,10 +89,12 @@ export function projectAxisValue(search: SettingsScopeSearch): string {
 export function projectScopeMenuGroups(
   groups: readonly SidebarProjectSnapshot[],
   search: Pick<SettingsScopeSearch, "machine">,
+  visibility: SpaceVisibility,
 ) {
   const { machine } = search;
-  if (machine === undefined) return groups;
-  return groups.filter((group) =>
+  const inSpace = filterGroupsToSpace(groups, visibility);
+  if (machine === undefined) return inSpace;
+  return inSpace.filter((group) =>
     group.memberProjects.some((member) => member.environmentId === machine),
   );
 }

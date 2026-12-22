@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
+import { useSpaceState } from "../../state/spaces";
 import { textDirection } from "../../textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -53,6 +54,7 @@ export function SettingsScopeNotice({
   const navigate = useNavigate({ from: "/settings" });
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
+  const { visibility } = useSpaceState();
   const environmentIcon = (environment: EnvironmentPresentation | undefined) =>
     environment ? (
       <EnvironmentMachineIcon
@@ -65,7 +67,8 @@ export function SettingsScopeNotice({
     target === "checkout"
       ? groups.filter((group) => !search.project || group.projectKey === search.project)
       : [null];
-  const projectGroups = target === "project" ? projectScopeMenuGroups(groups, search) : [];
+  const projectGroups =
+    target === "project" ? projectScopeMenuGroups(groups, search, visibility) : [];
   const projectNameCounts =
     target === "project" ? countProjectDisplayNames(projectGroups) : undefined;
   const renderChoices = (group: SidebarProjectSnapshot | null) => {

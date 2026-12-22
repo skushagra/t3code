@@ -123,6 +123,7 @@ import { issueEnvironment, useIssueList } from "~/state/issues";
 import { environmentSummaries } from "~/state/presentation";
 import { useDebouncedValue } from "~/state/queries";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { useSpaceState } from "~/state/spaces";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "~/components/chat/composerFocusRedirect";
 
 export interface IssuesSearch extends IssueListPreferences {
@@ -227,13 +228,26 @@ export function IssuesPage() {
     (environment) => environment.serverConfig?.environment.capabilities.issues === true,
   );
   const environmentLabels = new Map(environments.map((e) => [e.environmentId, e.label] as const));
+  const { visibility } = useSpaceState();
+  const capableProjects = projects.filter((project) =>
+    capableEnvironments.some((e) => e.environmentId === project.environmentId),
+  );
+  const allFilterProjects = issueFilterProjects(capableProjects, environmentLabels);
   const filterProjects = issueFilterProjects(
-    projects.filter((project) =>
-      capableEnvironments.some((e) => e.environmentId === project.environmentId),
+    capableProjects.filter((project) =>
+      visibility.isProjectVisible(project.environmentId, project.id),
     ),
     environmentLabels,
   );
-  const hiddenProjects = issueProjectKeys(search.hideProjects);
+  const userHiddenProjects = issueProjectKeys(search.hideProjects);
+  // Projects outside the current workspace are hidden like the user's own, so they are not queried.
+  const hiddenPairs = [
+    ...(search.hideProjects ?? []),
+    ...capableProjects
+      .filter((project) => !visibility.isProjectVisible(project.environmentId, project.id))
+      .map((project) => [project.environmentId, project.id] as const),
+  ];
+  const hiddenProjects = issueProjectKeys(hiddenPairs);
 
   const debouncedQuery = useDebouncedValue(search.q ?? "", 300);
   const listInput: IssueListInput = {
@@ -253,8 +267,8 @@ export function IssuesPage() {
     ? []
     : issueListTargets(
         capableEnvironments.map((e) => e.environmentId),
-        filterProjects,
-        search.hideProjects,
+        allFilterProjects,
+        hiddenPairs,
         listInput,
       );
   const connections = useAtomValue(environmentSummaries.environmentsAtom);
@@ -834,7 +848,7 @@ export function IssuesPage() {
                   assignee={search.assignee}
                   onAssignee={(assignee) => updateSearch({ assignee })}
                   projects={filterProjects}
-                  hiddenProjects={hiddenProjects}
+                  hiddenProjects={userHiddenProjects}
                   onHiddenProjects={(hideProjects) => updateSearch({ hideProjects })}
                 />
                 <SavedViewsMenu

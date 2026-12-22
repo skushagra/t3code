@@ -8,6 +8,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { ArchiveIcon, ArchiveX, CheckCheckIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { useSpaceState } from "~/state/spaces";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
 import {
   foldSearchQuery,
@@ -104,6 +105,7 @@ export function ArchivedThreadsPanel() {
   const gt = useGT();
   const m = useMessages();
   const { scope, groups: projectGroups, environments } = useSettingsScope();
+  const { visibility } = useSpaceState();
   const { unarchiveThread, confirmAndDeleteThread } = useThreadActions();
   const pendingActionsRef = useRef(new Set<string>());
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -151,7 +153,7 @@ export function ArchivedThreadsPanel() {
     const threads = archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
       snapshot.threads.flatMap((thread) => {
         const project = projectsByEnvironmentAndId.get(`${environmentId}:${thread.projectId}`);
-        if (!project) return [];
+        if (!project || !visibility.isThreadVisible({ ...thread, environmentId })) return [];
         return [
           {
             ...presentThreadShell(environmentId, thread),

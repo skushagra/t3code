@@ -16,11 +16,13 @@ import {
   projectScopeMenuGroups,
   selectEnvironmentAxis,
 } from "./settingsScopeAxis";
+import { useSpaceState } from "~/state/spaces";
 import { textDirection } from "~/textDirection";
 
 export function ProjectsSettings() {
   const gt = useGT();
   const { search: value, scope, selectScope, groups } = useSettingsScope();
+  const { visibility } = useSpaceState();
   const unavailable =
     scope.kind === "unavailable" ? (
       <SettingsPageContainer>
@@ -75,7 +77,7 @@ export function ProjectsSettings() {
               </Button>
             </PageEmptyState>
             <ImportProjectsSection />
-            {projectScopeMenuGroups(groups, value).length > 0 ? (
+            {projectScopeMenuGroups(groups, value, visibility).length > 0 ? (
               <SettingsSection title={gt`Your projects`} variant="plain">
                 <SettingsScopeNotice inline target="project" />
               </SettingsSection>

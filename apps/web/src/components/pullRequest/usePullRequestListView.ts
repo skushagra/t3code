@@ -24,6 +24,7 @@ import { useEffect, useState } from "react";
 
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
+import { useSpaceState } from "~/state/spaces";
 import {
   applyPullRequestOverrides,
   findProjectForRepository,
@@ -76,6 +77,7 @@ export function usePullRequestScope(
   const { environments } = useEnvironments();
   const allProjects = useProjects();
   const projectsKnown = useAllEnvironmentShellsBootstrapped();
+  const { visibility } = useSpaceState();
   const capableEnvironments = environments
     .filter((environment) => environment.serverConfig !== null)
     .toSorted((left, right) => left.environmentId.localeCompare(right.environmentId));
@@ -95,12 +97,16 @@ export function usePullRequestScope(
   const projects = allProjects.filter(
     (project) => !project.isScratch && environmentIds.includes(project.environmentId),
   );
+  // Deep links resolve against every project; lists and reads cover the current workspace only.
+  const spaceProjects = projects.filter((project) =>
+    visibility.isProjectVisible(project.environmentId, project.id),
+  );
   const environmentLabels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
   const scopedProjectId = resolveProjectScope(search.projectId, projects, projectsKnown);
   const scopedProject = findScopedProject(projects, scopedEnvironmentId, scopedProjectId);
-  const scopedProjects = pullRequestFilterProjects(projects, environmentLabels, scopedProject);
+  const scopedProjects = pullRequestFilterProjects(spaceProjects, environmentLabels, scopedProject);
 
   const selectedHost = search.selectedHost ?? search.host;
   // A named server still connecting is kept named rather than falling back: falling back while it
@@ -138,6 +144,12 @@ export function usePullRequestScope(
       UNREACHABLE_PHASES.has(environment.connection.phase) ? [environment.environmentId] : [],
     ),
   );
+  const totalProjectCounts = new Map<EnvironmentId, number>();
+  for (const project of projects)
+    totalProjectCounts.set(
+      project.environmentId,
+      (totalProjectCounts.get(project.environmentId) ?? 0) + 1,
+    );
   const queriesFor = (
     availability?: PullRequestHostAvailability,
   ): ReadonlyArray<{
@@ -146,7 +158,13 @@ export function usePullRequestScope(
   }> => {
     const plain = queryEnvironmentIds.map((environmentId) => ({ environmentId }));
     if (!projectsKnown || scopedProjectId !== undefined) return plain;
-    return pullRequestProjectQueries(projects, queryEnvironmentIds, availability, unreachable);
+    return pullRequestProjectQueries(
+      spaceProjects,
+      queryEnvironmentIds,
+      availability,
+      unreachable,
+      totalProjectCounts,
+    );
   };
   const environmentQueries = queriesFor(hostAvailability);
   // What the page reads once a refresh forgets host reads; refresh must refetch these too.
@@ -177,7 +195,7 @@ export function usePullRequestScope(
       : null;
   const expectedHosts = (() => {
     const byHost = new Map<string, PullRequestExpectedHost & { projectKeys: string[] }>();
-    for (const project of scopedProject ? [scopedProject] : scopedProjectId ? [] : projects) {
+    for (const project of scopedProject ? [scopedProject] : scopedProjectId ? [] : spaceProjects) {
       const kind = project.repositoryIdentity?.provider;
       if (kind === undefined) continue;
       const host = sourceControlClients.changeRequestHost(project.repositoryIdentity, kind);
