@@ -122,6 +122,7 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     ),
   }),
   success: ProjectWithSpace,
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,

@@ -1,13 +1,16 @@
 import {
   OrchestratorMcpFailure,
+  SpaceId,
   SpaceName,
   type ProjectId,
   type SpaceError,
+  type SpaceSnapshot,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Project from "../../../project/ProjectService.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as SpaceService from "../../../spaces/SpaceService.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
@@ -22,7 +25,7 @@ export const spaceFailure = (error: SpaceError) =>
 const decodeSpaceName = Schema.decodeUnknownOption(SpaceName);
 
 /** A workspace id or exact name. The service does not length-check what it matches against. */
-export const resolveSpace = Effect.fn("McpSpace.resolveSpace")(function* (
+export const validSpaceReference = Effect.fn("McpSpace.validSpaceReference")(function* (
   value: string,
   field: string,
 ) {
@@ -33,11 +36,25 @@ export const resolveSpace = Effect.fn("McpSpace.resolveSpace")(function* (
       message: `\`${field}\` must be a workspace id or name of 1 to 64 characters.`,
     });
   }
+  return reference.value;
+});
+
+export const resolveSpace = Effect.fn("McpSpace.resolveSpace")(function* (
+  value: string,
+  field: string,
+) {
+  const reference = yield* validSpaceReference(value, field);
   const spaces = yield* SpaceService.SpaceService;
   return yield* spaces
-    .resolve(reference.value)
+    .resolve(reference)
     .pipe(Effect.catchTags({ SpaceError: (error) => Effect.fail(spaceFailure(error)) }));
 });
+
+/** A project with no assignment, or one pointing at a deleted workspace, is in the first. */
+export const spaceOfProject = (snapshot: SpaceSnapshot, projectId: ProjectId) => {
+  const assigned = snapshot.projects.find((entry) => entry.projectId === projectId)?.spaceId;
+  return snapshot.spaces.find((space) => space.id === assigned) ?? snapshot.spaces[0];
+};
 
 export const layer = McpToolAccess.toLayer(SpaceToolkit, {
   t3_space_list: McpToolAccess.reads(() =>
@@ -45,19 +62,20 @@ export const layer = McpToolAccess.toLayer(SpaceToolkit, {
       yield* readCaller();
       const spaces = yield* SpaceService.SpaceService;
       const projects = yield* Project.ProjectService;
-      const { spaces: all, projects: assignments } = yield* spaces.snapshot();
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const snapshot = yield* spaces.snapshot();
       const shells = yield* projects.listShells().pipe(Effect.mapError(unavailable));
-      const assigned = new Map(assignments.map((entry) => [entry.projectId, entry.spaceId]));
-      // A project with no assignment, or one pointing at a deleted workspace, is in the first.
-      const spaceOf = (projectId: ProjectId) => {
-        const id = assigned.get(projectId);
-        return all.some((space) => space.id === id) ? id : all[0]?.id;
-      };
+      // The scratch project is a row, but chats are placed per thread, so it has no workspace.
+      const listed = yield* Effect.filter(shells, (shell) =>
+        folders.isScratchProject(shell.id).pipe(Effect.map((scratch) => !scratch)),
+      );
       return {
-        spaces: all.map(({ id, name }) => ({
+        spaces: snapshot.spaces.map(({ id, name }) => ({
           id,
           name,
-          projectIds: shells.filter((shell) => spaceOf(shell.id) === id).map((shell) => shell.id),
+          projectIds: listed
+            .filter((shell) => spaceOfProject(snapshot, shell.id)?.id === id)
+            .map((shell) => shell.id),
         })),
       };
     }).pipe(Effect.catchTags({ SpaceError: (error) => Effect.fail(spaceFailure(error)) })),
@@ -84,6 +102,12 @@ export const layer = McpToolAccess.toLayer(SpaceToolkit, {
       }
       if (position !== undefined) {
         const { spaces: current } = yield* spaces.snapshot();
+        if (!current.some((space) => space.id === id)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `No workspace has id ${id}.`,
+          });
+        }
         const order = current.map((space) => space.id).filter((existing) => existing !== id);
         // Past the end clamps to last.
         order.splice(Math.min(position, order.length), 0, id);
@@ -106,9 +130,19 @@ export const layer = McpToolAccess.toLayer(SpaceToolkit, {
   t3_space_delete: McpToolAccess.writesEnvironment(({ spaceId, moveTo }) =>
     Effect.gen(function* () {
       const spaces = yield* SpaceService.SpaceService;
-      const target = yield* resolveSpace(moveTo, "moveTo");
-      yield* spaces.delete({ spaceId, moveToSpaceId: target.id });
-      return { deleted: spaceId, movedTo: target.id };
+      const reference = yield* validSpaceReference(moveTo, "moveTo");
+      // A miss goes to the service as given, so it reports in its own order of checks.
+      const moveToSpaceId = yield* spaces.resolve(reference).pipe(
+        Effect.map((space) => space.id),
+        Effect.catchTags({
+          SpaceError: (error) =>
+            error.reason === "not_found"
+              ? Effect.succeed(SpaceId.make(reference))
+              : Effect.fail(error),
+        }),
+      );
+      yield* spaces.delete({ spaceId, moveToSpaceId });
+      return { deleted: spaceId, movedTo: moveToSpaceId };
     }).pipe(Effect.catchTags({ SpaceError: (error) => Effect.fail(spaceFailure(error)) })),
   ),
 });

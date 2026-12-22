@@ -66,7 +66,7 @@ import {
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
-import { resolveSpace, spaceFailure } from "../space/handlers.ts";
+import { resolveSpace, spaceFailure, spaceOfProject } from "../space/handlers.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -229,15 +229,11 @@ const withSavedProjectSettings = Effect.gen(function* () {
   };
 });
 
-/** A project with no assignment, or one pointing at a deleted workspace, is in the first. */
 const withProjectSpace = Effect.gen(function* () {
   const spaces = yield* SpaceService.SpaceService;
   const snapshot = yield* spaces.snapshot().pipe(Effect.mapError(spaceFailure));
-  const assigned = new Map(snapshot.projects.map((entry) => [entry.projectId, entry.spaceId]));
   return <P extends { readonly id: ProjectRecord["id"] }>(project: P) => {
-    const space =
-      snapshot.spaces.find((candidate) => candidate.id === assigned.get(project.id)) ??
-      snapshot.spaces[0];
+    const space = spaceOfProject(snapshot, project.id);
     return {
       ...project,
       ...(space === undefined ? {} : { space: { id: space.id, name: space.name } }),
@@ -988,41 +984,64 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // registered workspace is still refused.
     { linkedCallers: "allowed" },
   ),
-  t3_project_update: McpToolAccess.writesEnvironment(({ space, ...input }) =>
-    Effect.gen(function* () {
-      const projects = yield* Project.ProjectService;
-      const spaces = yield* SpaceService.SpaceService;
-      // Resolved first, so a bad workspace refuses the whole call before anything changes.
-      const target = space === undefined ? undefined : yield* resolveSpace(space, "space");
-      const { projectId, ...changes } = input;
-      const updated =
-        Object.keys(changes).length === 0 && target !== undefined
-          ? yield* projects.getById(projectId).pipe(
-              Effect.mapError(unavailable),
-              Effect.flatMap(
-                Option.match({
-                  onNone: () =>
-                    Effect.fail(
-                      new OrchestratorMcpFailure({
-                        code: "invalid_request",
-                        message: "The project was not found.",
-                      }),
-                    ),
-                  onSome: Effect.succeed,
-                }),
-              ),
-            )
-          : yield* projects
-              .update({ ...input, commandId: yield* newCommandId() })
-              .pipe(Effect.mapError(projectFailure));
-      if (target !== undefined) {
-        yield* spaces
-          .assignProjects({ spaceId: target.id, projectIds: [projectId] })
-          .pipe(Effect.mapError(spaceFailure));
-      }
-      const withSettings = yield* withSavedProjectSettings;
-      return (yield* withProjectSpace)(withSettings(updated));
-    }),
+  t3_project_update: McpToolAccess.afterForwarding(
+    McpToolAccess.writesEnvironment(({ space, ...input }) =>
+      Effect.gen(function* () {
+        const projects = yield* Project.ProjectService;
+        const spaces = yield* SpaceService.SpaceService;
+        if (
+          space !== undefined &&
+          (yield* (yield* ManagedProjectFolders.ManagedProjectFolders).isScratchProject(
+            input.projectId,
+          ))
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              '"No project" is the built-in scratch project; its chats are placed one by one, so it has no workspace.',
+          });
+        // Resolved first, so a bad workspace refuses the whole call before anything changes.
+        const target = space === undefined ? undefined : yield* resolveSpace(space, "space");
+        const { projectId, ...changes } = input;
+        const updated =
+          Object.keys(changes).length === 0 && target !== undefined
+            ? yield* projects.getById(projectId).pipe(
+                Effect.mapError(unavailable),
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () =>
+                      Effect.fail(
+                        new OrchestratorMcpFailure({
+                          code: "invalid_request",
+                          message: "The project was not found.",
+                        }),
+                      ),
+                    onSome: Effect.succeed,
+                  }),
+                ),
+              )
+            : yield* projects
+                .update({ ...input, commandId: yield* newCommandId() })
+                .pipe(Effect.mapError(projectFailure));
+        if (target !== undefined) {
+          yield* spaces
+            .assignProjects({ spaceId: target.id, projectIds: [projectId] })
+            .pipe(Effect.mapError(spaceFailure));
+        }
+        const withSettings = yield* withSavedProjectSettings;
+        return (yield* withProjectSpace)(withSettings(updated));
+      }),
+    ),
+    // An older peer ignores `space`, so its success would otherwise read as a move.
+    ({ space }, _environmentId, result) =>
+      space !== undefined && result.space === undefined
+        ? Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "That environment does not support workspaces.",
+            }),
+          )
+        : Effect.succeed(result),
   ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {

@@ -1139,3 +1139,20 @@ it.effect(
       }),
     ),
 );
+
+it.effect("t3_project_update will not place the scratch project in a workspace", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { projectId, built, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        isScratchProject: () => true,
+      });
+      const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
+      yield* spaces.create({ name: "Work" });
+      const refused = yield* call("t3_project_update", { projectId, space: "Work" });
+      expect(refused.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+      expect((yield* spaces.snapshot()).projects).toEqual([]);
+    }),
+  ),
+);

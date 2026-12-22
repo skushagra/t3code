@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as SpaceService from "../../../spaces/SpaceService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -16,13 +17,23 @@ import { SpaceToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment");
 
-const harness = (access: "full-access" | "read-only") => {
+const harness = (access: "full-access" | "read-only", scratchProjectId?: string) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: "t3-space-tools-",
     name: "mcp-space-handlers",
   });
+  const layerScratch = Layer.effect(
+    ManagedProjectFolders.ManagedProjectFolders,
+    Effect.map(ManagedProjectFolders.ManagedProjectFolders, (real) =>
+      ManagedProjectFolders.ManagedProjectFolders.of({
+        ...real,
+        isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
+      }),
+    ),
+  ).pipe(Layer.provide(layerBase));
   const layerDependencies = Layer.mergeAll(
     layerBase,
+    layerScratch,
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "client:session-1",
@@ -81,9 +92,10 @@ const harness = (access: "full-access" | "read-only") => {
 it.effect("t3_space_list lists workspaces with their project ids", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { call, spaces, seedProject } = yield* harness("full-access");
+      const { call, spaces, seedProject } = yield* harness("full-access", "scratch");
       yield* seedProject("assigned");
       yield* seedProject("unassigned");
+      yield* seedProject("scratch");
       const work = yield* spaces.create({ name: "Work" });
       const personal = (yield* spaces.snapshot()).spaces[0]!;
       yield* spaces.assignProjects({ spaceId: work.id, projectIds: [ProjectId.make("assigned")] });
@@ -129,12 +141,14 @@ it.effect(
         const { call, spaces } = yield* harness("full-access");
         const home = (yield* spaces.snapshot()).spaces[0]!;
         for (const params of [{}, { position: 1 }, { spaceId: home.id }, { name: "personal" }]) {
-          const refused = yield* call("t3_space_save", params).pipe(Effect.exit);
-          const failed =
-            refused._tag === "Failure" ||
-            (refused.value as { readonly code?: string } | undefined)?.code === "invalid_request";
-          expect(failed, JSON.stringify(params)).toBe(true);
+          const refused = yield* call("t3_space_save", params);
+          expect(refused, JSON.stringify(params)).toMatchObject({ code: "invalid_request" });
         }
+        const unknown = yield* call("t3_space_save", { spaceId: "space:none", position: 0 });
+        expect(unknown).toMatchObject({
+          code: "invalid_request",
+          message: "No workspace has id space:none.",
+        });
         expect(yield* order(spaces)).toEqual(["Personal"]);
       }),
     ),
@@ -155,6 +169,18 @@ it.effect("t3_space_delete moves projects to an id or name and refuses the last 
       const personal = (yield* spaces.snapshot()).spaces[0]!;
       const last = yield* call("t3_space_delete", { spaceId: personal.id, moveTo: personal.id });
       expect(last).toMatchObject({ code: "invalid_request" });
+      const lastMissingTarget = yield* call("t3_space_delete", {
+        spaceId: personal.id,
+        moveTo: "Work",
+      });
+      expect(lastMissingTarget).toMatchObject({
+        message: "The last workspace cannot be deleted.",
+      });
+      const unknownSpace = yield* call("t3_space_delete", {
+        spaceId: "space:none",
+        moveTo: "Work",
+      });
+      expect(unknownSpace).toMatchObject({ message: "No workspace has id space:none." });
 
       const work = yield* spaces.create({ name: "Work" });
       yield* spaces.assignProjects({ spaceId: work.id, projectIds: [ProjectId.make("p")] });
