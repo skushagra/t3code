@@ -107,6 +107,28 @@ describe("ScratchpadSaveAsDialog", () => {
     await expect.poll(() => test.save.mock.calls).toEqual([[sent(false)], [sent(true)]]);
   });
 
+  it("an exists reply for a path that was since edited offers no Replace", async () => {
+    using test = setup();
+    let reply = () => {};
+    test.save.mockReturnValueOnce(
+      Effect.callback<ScratchpadSaveAsResult, ScratchpadError>((resume) => {
+        reply = () => resume(Effect.fail(exists));
+      }),
+    );
+    await using _screen = await render(test.dialog());
+
+    await userEvent.click(button("Save"));
+    await userEvent.fill(pathInput(), "/repo/other.md");
+    reply();
+
+    await expect.element(button("Save")).toBeEnabled();
+    await expect.element(button("Replace")).not.toBeInTheDocument();
+    await userEvent.click(button("Save"));
+    await expect
+      .poll(() => test.save.mock.calls)
+      .toEqual([[sent(false)], [sent(false, "/repo/other.md")]]);
+  });
+
   it("success closes the dialog and toasts 'Saved to <path>'", async () => {
     using test = setup();
     await using _screen = await render(test.dialog());

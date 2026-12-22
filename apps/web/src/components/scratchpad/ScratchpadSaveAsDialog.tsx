@@ -99,7 +99,9 @@ function SaveAsForm({
   const save = useAtomCommand(source.save, { label: "scratchpad save as", reportFailure: false });
   const [path, setPath] = useState(defaultPath);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<"exists" | { readonly message: string } | null>(null);
+  const [problem, setProblem] = useState<
+    { readonly existing: string } | { readonly message: string } | null
+  >(null);
 
   // A drive letter is what tells a Windows path apart; the server rejects one elsewhere.
   const browsePath = getFilesystemBrowsePath(path, /^[a-z]:/i.test(path) ? "Win32" : "");
@@ -132,11 +134,12 @@ function SaveAsForm({
 
   const submit = async (overwrite: boolean) => {
     if (busy || !canSave || path.trim() === "") return;
+    const target = path.trim();
     setBusy(true);
     setProblem(null);
     const result = await save({
       environmentId,
-      input: { threadId, path: path.trim(), overwrite, content: editorText },
+      input: { threadId, path: target, overwrite, content: editorText },
     });
     setBusy(false);
     if (result._tag === "Success") {
@@ -148,11 +151,14 @@ function SaveAsForm({
     const error = squashAtomCommandFailure(result);
     setProblem(
       isScratchpadError(error) && error.reason === "exists"
-        ? "exists"
+        ? { existing: target }
         : { message: atomCommandFailureMessage(result, m) ?? gt`Could not save the file.` },
     );
   };
 
+  // A late "exists" must not offer to replace a path that was typed since and never checked.
+  const confirming = problem !== null && "existing" in problem && problem.existing === path.trim();
+  const message = problem !== null && "message" in problem ? problem.message : null;
   const blocked = busy || !canSave || path.trim() === "";
 
   return (
@@ -188,12 +194,13 @@ function SaveAsForm({
               setProblem(null);
             }}
           />
-          {problem === null ? null : (
-            <p
-              role="alert"
-              className={problem === "exists" ? "text-sm" : "text-destructive text-sm"}
-            >
-              {problem === "exists" ? <T>Replace existing file?</T> : problem.message}
+          {confirming ? (
+            <p role="alert" className="text-sm">
+              <T>Replace existing file?</T>
+            </p>
+          ) : message === null ? null : (
+            <p role="alert" className="text-destructive text-sm">
+              {message}
             </p>
           )}
         </div>
@@ -202,7 +209,7 @@ function SaveAsForm({
         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
           <T>Cancel</T>
         </Button>
-        {problem === "exists" ? (
+        {confirming ? (
           <Button
             key="replace"
             type="button"
