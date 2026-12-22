@@ -18,12 +18,16 @@ export interface ThreadNotificationObservation {
   readonly backgroundWake: boolean;
 }
 
-/** Only the current workspace notifies, except a thread blocked on the user, which notifies from any. */
+/**
+ * The current workspace notifies within the sidebar's project filter, which lists only its
+ * projects. Another workspace notifies only for a thread blocked on the user, filter or not.
+ */
 export function shouldNotifyForSpace(input: {
   readonly inCurrentSpace: boolean;
+  readonly inProjectScope: boolean;
   readonly blockedOnUser: boolean;
 }): boolean {
-  return input.inCurrentSpace || input.blockedOnUser;
+  return input.inCurrentSpace ? input.inProjectScope : input.blockedOnUser;
 }
 
 /** Matches the push relay's completion confirmation: a final wake can start right after a progress wake. */

@@ -169,9 +169,13 @@ describe("isSnoozedForNotification", () => {
 });
 
 describe("shouldNotifyForSpace", () => {
-  it("notifies in the current workspace and for blocked threads elsewhere", () => {
-    expect(shouldNotifyForSpace({ inCurrentSpace: true, blockedOnUser: false })).toBe(true);
-    expect(shouldNotifyForSpace({ inCurrentSpace: false, blockedOnUser: true })).toBe(true);
-    expect(shouldNotifyForSpace({ inCurrentSpace: false, blockedOnUser: false })).toBe(false);
+  it("filters the current workspace by project, and lets blocked threads elsewhere through any filter", () => {
+    const notifies = (inCurrentSpace: boolean, inProjectScope: boolean, blockedOnUser: boolean) =>
+      shouldNotifyForSpace({ inCurrentSpace, inProjectScope, blockedOnUser });
+    expect(notifies(true, true, false)).toBe(true);
+    expect(notifies(true, false, true)).toBe(false);
+    // Another workspace's projects are never in the filter.
+    expect(notifies(false, false, true)).toBe(true);
+    expect(notifies(false, true, false)).toBe(false);
   });
 });

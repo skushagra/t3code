@@ -99,11 +99,13 @@ export function startThreadNotifications(
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
 
   const notifiesForSpace = (
+    environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
     { visibility } = readSpaceState(registry),
   ) =>
     shouldNotifyForSpace({
       inCurrentSpace: visibility.isThreadVisible(thread),
+      inProjectScope: inProjectScope(environmentId, thread),
       blockedOnUser: isBlockedOnUser(thread),
     });
 
@@ -172,9 +174,9 @@ export function startThreadNotifications(
       return (
         hidden.has(key) ||
         (live !== null && !live.has(key)) ||
-        (scopedProjectKeys !== null &&
-          (!state || !inProjectScope(ref.environmentId, state.thread))) ||
-        (state !== undefined && !notifiesForSpace(state.thread, spaceState))
+        (state === undefined
+          ? scopedProjectKeys !== null
+          : !notifiesForSpace(ref.environmentId, state.thread, spaceState))
       );
     };
     closeToasts(shouldClose);
@@ -200,8 +202,7 @@ export function startThreadNotifications(
   ) => {
     const { thread, status } = state;
     if (
-      !inProjectScope(environmentId, thread) ||
-      !notifiesForSpace(thread) ||
+      !notifiesForSpace(environmentId, thread) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
         .has(threadKey({ environmentId, threadId: thread.id }))
