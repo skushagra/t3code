@@ -260,6 +260,7 @@ vi.mock("../state/entities", () => {
     useThread: () => null,
   };
 });
+vi.mock("../state/spaces", () => ({ useSpaceState: () => ({ visibility: null }) }));
 vi.mock("../state/projects", () => ({ defaultProjectFallbackReadyAtom: () => true }));
 vi.mock("../state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("../state/presentation", () => ({
@@ -406,5 +407,29 @@ describe("default project selection", () => {
         "last-used:project",
       ),
     ).toEqual({ environmentId: "first", projectId: "project" });
+  });
+
+  it("falls back to the first project in the current workspace when the last used one is hidden", () => {
+    const projects = ["first", "last-used"].map((environmentId) => ({
+      id: "project" as ProjectId,
+      environmentId: environmentId as EnvironmentId,
+      workspaceRoot: `/${environmentId}`,
+      title: environmentId,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "2026-11-09T00:00:00.000Z",
+      updatedAt: "2026-11-09T00:00:00.000Z",
+    }));
+    const only = (visibleEnvironmentId: string) =>
+      ({
+        isProjectVisible: (environmentId: string) => environmentId === visibleEnvironmentId,
+      }) as never;
+    expect(
+      resolveDefaultProjectRef(projects, [], "last-used:project", true, undefined, only("first")),
+    ).toEqual({ environmentId: "first", projectId: "project" });
+    // Nothing visible keeps today's pick.
+    expect(
+      resolveDefaultProjectRef(projects, [], "last-used:project", true, undefined, only("none")),
+    ).toEqual({ environmentId: "last-used", projectId: "project" });
   });
 });

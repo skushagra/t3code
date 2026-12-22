@@ -1,8 +1,12 @@
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, PlusIcon, Settings2Icon } from "lucide-react";
 
-import { useOperableSpaceEnvironmentIds, useSpaceState } from "../../state/spaces";
-import { useUiStateStore } from "../../uiStateStore";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import {
+  switchToSpaceKey,
+  useOperableSpaceEnvironmentIds,
+  useSpaceState,
+} from "../../state/spaces";
 import { textDirection } from "~/textDirection";
 import { openSpaceManageDialog } from "../spaces/spaceManageDialogStore";
 import { Button } from "../ui/button";
@@ -44,14 +48,6 @@ export function SidebarSpaceSwitcher({ onBackdrop }: { onBackdrop: boolean }) {
   const blockedElsewhere = switcherSpaces.some(
     (space) => space.key !== current.key && (blockedByKey.get(space.key) ?? 0) > 0,
   );
-  const switchTo = (key: unknown) => {
-    const target = switcherSpaces.find((space) => space.key === key);
-    // Refs list the primary environment first.
-    const ref = target?.refs[0];
-    if (!target || !ref || target.key === current.key) return;
-    useUiStateStore.getState().switchSpace(ref, current.key, target.key);
-  };
-
   return (
     <Menu>
       <MenuTrigger
@@ -80,7 +76,10 @@ export function SidebarSpaceSwitcher({ onBackdrop }: { onBackdrop: boolean }) {
         ) : null}
       </MenuTrigger>
       <MenuPopup align="start" aria-label={gt`Workspaces`}>
-        <MenuRadioGroup value={current.key} onValueChange={switchTo}>
+        <MenuRadioGroup
+          value={current.key}
+          onValueChange={(key) => switchToSpaceKey(appAtomRegistry, String(key))}
+        >
           {switcherSpaces.map((space) => {
             const blocked = space.key === current.key ? 0 : (blockedByKey.get(space.key) ?? 0);
             return (

@@ -23645,5 +23645,9 @@
   "c92bbabf1eecd3d7": "T3 Connect join requests",
   "af82430ae1f4707a": "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
   "01a419e11bbdf6df": "Add machine",
-  "db97f5806fa2df30": "Reported name"
+  "db97f5806fa2df30": "Reported name",
+  "3c5f5e578db75d62": "Switch workspace",
+  "4949cacf70aa0af8": "New workspace…",
+  "81491c1cb1dd3afc": "Manage workspaces…",
+  "9f174fbe3b805ab3": "Move project to workspace…"
 }

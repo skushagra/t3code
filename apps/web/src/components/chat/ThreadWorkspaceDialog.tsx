@@ -18,6 +18,7 @@ import {
   threadWorkspaceDialogAtom,
   type ThreadWorkspaceDialogRequest,
 } from "../../state/threadWorkspace";
+import { useSpaceState } from "../../state/spaces";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DialogWindow } from "../DialogWindow";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -117,11 +118,13 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const query = foldSearchText(search.trim());
+  const { visibility } = useSpaceState();
   const projects = useProjects().filter(
     (project) =>
       project.environmentId === thread.environmentId &&
       !project.archivedAt &&
       !project.isScratch &&
+      visibility.isProjectVisible(project.environmentId, project.id) &&
       (project.id !== shell?.projectId || shell.worktreePath !== null) &&
       (query === "" ||
         foldSearchText(project.title).includes(query) ||

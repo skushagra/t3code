@@ -23786,5 +23786,9 @@
   "c92bbabf1eecd3d7": "Förfrågningar om att gå med i T3 Connect",
   "af82430ae1f4707a": "Visa en avisering när en maskin vill ansluta. Om du stänger aviseringen eller avslår förfrågan tystas nya aviseringar i 24 timmar.",
   "01a419e11bbdf6df": "Lägg till maskin",
-  "db97f5806fa2df30": "Rapporterat namn"
+  "db97f5806fa2df30": "Rapporterat namn",
+  "3c5f5e578db75d62": "Switch workspace",
+  "4949cacf70aa0af8": "New workspace…",
+  "81491c1cb1dd3afc": "Manage workspaces…",
+  "9f174fbe3b805ab3": "Move project to workspace…"
 }

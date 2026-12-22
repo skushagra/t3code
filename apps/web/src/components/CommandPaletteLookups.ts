@@ -18,6 +18,7 @@ import { useProjects } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { environmentPresentations } from "../state/presentation";
 import { projectIconFallbacksByKeyAtom } from "../state/projects";
+import { useSpaceState } from "../state/spaces";
 import { sortLogicalProjectsByRanks, useProjectSortRanks } from "../hooks/useSidebarProjectGroups";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
@@ -124,6 +125,7 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const ranks = useProjectSortRanks(clientSettings.sidebarProjectSortOrder, "all");
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { visibility } = useSpaceState();
   const projectGroupingSettings = {
     sidebarProjectGroupingMode: clientSettings.sidebarProjectGroupingMode,
     sidebarProjectGroupingOverrides: clientSettings.sidebarProjectGroupingOverrides,
@@ -146,5 +148,14 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
     },
     resolve,
   );
-  return sortLogicalProjectsByRanks(unsortedProjectGroups, ranks);
+  // A group spans environments, so any visible member keeps it. Scratch groups carry no space of
+  // their own; their threads are filtered individually.
+  const spaceGroups = unsortedProjectGroups.filter(
+    (group) =>
+      group.isScratch ||
+      group.memberProjectRefs.some((ref) =>
+        visibility.isProjectVisible(ref.environmentId, ref.projectId),
+      ),
+  );
+  return sortLogicalProjectsByRanks(spaceGroups, ranks);
 }

@@ -22872,5 +22872,9 @@
   "c92bbabf1eecd3d7": "T3 Connect への参加リクエスト",
   "af82430ae1f4707a": "マシンから参加リクエストが届いたときに通知します。通知を閉じるかリクエストを拒否すると、24 時間は新しい通知が表示されません。",
   "01a419e11bbdf6df": "マシンを追加",
-  "db97f5806fa2df30": "自己申告の名前"
+  "db97f5806fa2df30": "自己申告の名前",
+  "3c5f5e578db75d62": "Switch workspace",
+  "4949cacf70aa0af8": "New workspace…",
+  "81491c1cb1dd3afc": "Manage workspaces…",
+  "9f174fbe3b805ab3": "Move project to workspace…"
 }

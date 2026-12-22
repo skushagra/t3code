@@ -7,6 +7,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { preferVisibleProjects, type SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 
@@ -18,6 +19,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { readProjects, readThreadShell, readVisibleThreadShells } from "./state/entities";
 import { readEnvironment, readPrimaryEnvironmentId } from "./state/environments";
 import { environmentSummaries } from "./state/presentation";
+import { readSpaceState } from "./state/spaces";
 import { resolveThreadRouteTarget } from "./threadRoutes";
 
 /** The project whose draft the home page opens. */
@@ -29,9 +31,13 @@ export function pickHomeProject(input: {
     readonly environmentId: EnvironmentId;
     readonly connection: { readonly phase: string };
   } | null;
+  visibility?: SpaceVisibility;
 }): EnvironmentProject | null {
+  const projects = input.visibility
+    ? preferVisibleProjects(input.projects, input.visibility)
+    : input.projects;
   const recentProjects = sortScopedProjectsForSidebar(
-    input.projects.filter((project) => project.archivedAt == null),
+    projects.filter((project) => project.archivedAt == null),
     input.threads,
     "updated_at",
   );
@@ -57,6 +63,7 @@ export function isHomeDraftOpen(router: AnyRouter): boolean {
     threads: readVisibleThreadShells(),
     connectedEnvironmentIds: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom),
     primary: primaryId === null ? null : readEnvironment(primaryId),
+    visibility: readSpaceState(appAtomRegistry).visibility,
   });
   if (project === null) return false;
   const { getComposerDraft, getDraftSessionByLogicalProjectKey } = useComposerDraftStore.getState();

@@ -84,6 +84,9 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  PlusIcon,
+  Settings2Icon,
+  LayersIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -134,7 +137,9 @@ import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
-import { assignNewProjectToCurrentSpace } from "../state/spaceMoves";
+import { assignNewProjectToCurrentSpace, moveProjectGroupToSpace } from "../state/spaceMoves";
+import { switchToSpaceKey, useOperableSpaceEnvironmentIds, useSpaceState } from "../state/spaces";
+import { openSpaceManageDialog } from "./spaces/spaceManageDialogStore";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
@@ -774,6 +779,8 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
   const projectGroups = useSortedProjectGroups(environmentLabelById);
+  const { switcherSpaces, current: currentSpace } = useSpaceState();
+  const operableSpaceEnvironmentIds = useOperableSpaceEnvironmentIds();
   const contextualProjectRef = resolveThreadActionProjectRef({
     activeDraftThread,
     activeThread: activeThread ?? undefined,
@@ -1655,6 +1662,97 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "chat.newWithoutProject",
       run: () => startScratchThread(scratchTargetEnvironmentId),
     });
+  }
+
+  const spaceSearchTerms = ["workspace", "space"];
+  const otherSpaces = switcherSpaces.filter((space) => space.key !== currentSpace?.key);
+  if (currentSpace !== null && otherSpaces.length > 0) {
+    actionItems.push({
+      kind: "submenu",
+      value: "action:switch-workspace",
+      searchTerms: [...spaceSearchTerms, "switch", "change"],
+      title: gt`Switch workspace`,
+      icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <LayersIcon className={ADDON_ICON_CLASS} />,
+      groups: [
+        {
+          value: "switch-workspace",
+          label: gt`Workspaces`,
+          items: otherSpaces.map((space) => ({
+            kind: "action",
+            value: `action:switch-workspace:${space.key}`,
+            searchTerms: [...spaceSearchTerms, space.name],
+            title: space.name,
+            icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+            run: async () => switchToSpaceKey(appAtomRegistry, space.key),
+          })),
+        },
+      ],
+    });
+  }
+  if (operableSpaceEnvironmentIds.size > 0) {
+    actionItems.push(
+      {
+        kind: "action",
+        value: "action:new-workspace",
+        searchTerms: [...spaceSearchTerms, "new", "create", "add"],
+        title: gt`New workspace…`,
+        icon: <PlusIcon className={ITEM_ICON_CLASS} />,
+        run: async () => openSpaceManageDialog("create"),
+      },
+      {
+        kind: "action",
+        value: "action:manage-workspaces",
+        searchTerms: [...spaceSearchTerms, "manage", "rename", "reorder", "delete"],
+        title: gt`Manage workspaces…`,
+        icon: <Settings2Icon className={ITEM_ICON_CLASS} />,
+        run: async () => openSpaceManageDialog("manage"),
+      },
+    );
+    const movableGroups = projectPickerEntries.flatMap(({ group }) =>
+      group.memberProjectRefs.every((ref) => operableSpaceEnvironmentIds.has(ref.environmentId))
+        ? [group]
+        : [],
+    );
+    if (currentSpace !== null && otherSpaces.length > 0 && movableGroups.length > 0) {
+      actionItems.push({
+        kind: "submenu",
+        value: "action:move-project-to-workspace",
+        searchTerms: [...spaceSearchTerms, "move", "project"],
+        title: gt`Move project to workspace…`,
+        icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+        addonIcon: <FolderIcon className={ADDON_ICON_CLASS} />,
+        groups: [
+          {
+            value: "move-project-to-workspace",
+            label: gt`Projects`,
+            items: movableGroups.map((group) => ({
+              kind: "submenu",
+              value: `action:move-project-to-workspace:${group.projectKey}`,
+              searchTerms: [...spaceSearchTerms, "move", group.displayName],
+              title: group.displayName,
+              icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+              addonIcon: <FolderIcon className={ADDON_ICON_CLASS} />,
+              groups: [
+                {
+                  value: `move-project-to-workspace:${group.projectKey}`,
+                  label: gt`Workspaces`,
+                  items: otherSpaces.map((space) => ({
+                    kind: "action",
+                    value: `action:move-project-to-workspace:${group.projectKey}:${space.key}`,
+                    searchTerms: [...spaceSearchTerms, space.name, group.displayName],
+                    title: space.name,
+                    icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+                    run: async () =>
+                      moveProjectGroupToSpace(appAtomRegistry, group.memberProjectRefs, space.name),
+                  })),
+                },
+              ],
+            })),
+          },
+        ],
+      });
+    }
   }
 
   if (triageEnvironmentId !== null && canTriage) {

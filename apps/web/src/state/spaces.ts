@@ -238,3 +238,13 @@ export function useOperableSpaceEnvironmentIds(): ReadonlySet<EnvironmentId> {
   const permitted = useAtomValue(spaceOperatePermissionsAtom(environmentIdsKey(environmentIds)));
   return new Set(environmentIds.filter((_, index) => permitted[index] === true));
 }
+
+/** No-op when `key` is unknown or already current. */
+export function switchToSpaceKey(registry: AtomRegistry.AtomRegistry, key: string): void {
+  const { switcherSpaces, current } = readSpaceState(registry);
+  const target = switcherSpaces.find((space) => space.key === key);
+  // Refs list the primary environment first.
+  const ref = target?.refs[0];
+  if (!target || !ref || target.key === current?.key) return;
+  useUiStateStore.getState().switchSpace(ref, current?.key ?? null, target.key);
+}

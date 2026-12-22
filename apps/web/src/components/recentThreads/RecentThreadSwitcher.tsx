@@ -22,6 +22,7 @@ import { createPortal } from "react-dom";
 import { resolveShortcutCommand } from "../../keybindings";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { readSpaceState } from "../../state/spaces";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { useQuietThreadShell } from "../../state/entities";
@@ -98,9 +99,10 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
 
   // Persisted, non-archived, non-hidden, non-moved threads (includes subagents opened in main view).
   const openableThreadKeys = () => {
+    const { visibility } = readSpaceState(registry);
     const active = registry
       .get(environmentThreadShells.visibleThreadShellsAtom)
-      .filter((t) => t.archivedAt === null);
+      .filter((t) => t.archivedAt === null && visibility.isThreadVisible(t));
     const moved = movedThreadCopyKeys(active);
     return new Set(
       active

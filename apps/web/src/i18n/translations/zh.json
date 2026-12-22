@@ -22301,5 +22301,9 @@
   "c92bbabf1eecd3d7": "T3 Connect 加入请求",
   "af82430ae1f4707a": "当计算机请求加入时显示通知。关闭通知或拒绝请求后，24 小时内不再显示新通知。",
   "01a419e11bbdf6df": "添加计算机",
-  "db97f5806fa2df30": "设备自报名称"
+  "db97f5806fa2df30": "设备自报名称",
+  "3c5f5e578db75d62": "Switch workspace",
+  "4949cacf70aa0af8": "New workspace…",
+  "81491c1cb1dd3afc": "Manage workspaces…",
+  "9f174fbe3b805ab3": "Move project to workspace…"
 }

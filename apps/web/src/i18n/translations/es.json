@@ -23953,5 +23953,9 @@
   "c92bbabf1eecd3d7": "Solicitudes de acceso a T3 Connect",
   "af82430ae1f4707a": "Recibe una notificación cuando una máquina solicite unirse. Si descartas la notificación o rechazas la solicitud, se silenciarán las notificaciones durante 24 horas.",
   "01a419e11bbdf6df": "Añadir máquina",
-  "db97f5806fa2df30": "Nombre declarado"
+  "db97f5806fa2df30": "Nombre declarado",
+  "3c5f5e578db75d62": "Switch workspace",
+  "4949cacf70aa0af8": "New workspace…",
+  "81491c1cb1dd3afc": "Manage workspaces…",
+  "9f174fbe3b805ab3": "Move project to workspace…"
 }

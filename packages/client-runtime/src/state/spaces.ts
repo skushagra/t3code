@@ -202,6 +202,19 @@ export function buildSpaceVisibility(input: {
     isThreadVisible: (thread) => matches(threadSpaceKey(thread)),
   };
 }
+/** The projects in the current workspace, or all of them when none is live there. */
+export function preferVisibleProjects<
+  T extends {
+    readonly environmentId: EnvironmentId;
+    readonly id: ProjectId;
+    readonly archivedAt?: string | null | undefined;
+  },
+>(projects: ReadonlyArray<T>, visibility: SpaceVisibility): ReadonlyArray<T> {
+  const visible = projects.filter((project) =>
+    visibility.isProjectVisible(project.environmentId, project.id),
+  );
+  return visible.some((project) => project.archivedAt == null) ? visible : projects;
+}
 
 export function isBlockedOnUser(thread: Parameters<typeof resolveThreadRequest>[0]): boolean {
   const request = resolveThreadRequest(thread);

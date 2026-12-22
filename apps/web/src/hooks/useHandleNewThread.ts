@@ -49,6 +49,8 @@ import { trackPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
 import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
+import { useSpaceState } from "../state/spaces";
+import { preferVisibleProjects, type SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
 import { environmentServerConfigsAtom } from "../state/server";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
@@ -453,7 +455,9 @@ export function resolveDefaultProjectRef(
   lastUsedProjectKey: string | null,
   fallbackReady = true,
   groupingSettings?: ProjectGroupingSettings,
+  visibility?: SpaceVisibility,
 ): ScopedProjectRef | null {
+  if (visibility) projects = preferVisibleProjects(projects, visibility);
   const lastUsed = projects.find(
     (project) =>
       project.archivedAt == null &&
@@ -501,6 +505,7 @@ export function useHandleNewThread() {
       : null,
   );
   const projects = useProjects();
+  const { visibility } = useSpaceState();
   const handleNewThread = useNewThreadHandler();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const defaultProjectRef = resolveDefaultProjectRef(
@@ -509,6 +514,7 @@ export function useHandleNewThread() {
     lastUsedProjectKey,
     defaultProjectFallbackReady,
     groupingSettings,
+    visibility,
   );
 
   return {
