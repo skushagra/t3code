@@ -19,22 +19,19 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 
-function SpaceSwitcherLabel({ name }: { name: string }) {
-  return (
-    <>
-      <span className="truncate" dir={textDirection(name)}>
-        {name}
-      </span>
-      <ChevronDownIcon />
-    </>
-  );
-}
-
-/** Sizes the sidebar for the longest name, so the switcher never truncates at its minimum width. */
-export function SidebarSpaceSwitcherProbe({ name }: { name: string }) {
+/** The trigger at its widest name, which sets the sidebar's minimum width. */
+export function SidebarSpaceSwitcherProbe({ names }: { names: readonly string[] }) {
   return (
     <Button size="sm" tabIndex={-1} variant="ghost">
-      <SpaceSwitcherLabel name={name} />
+      {/* One shared cell is as wide as the widest name; the cap bounds the sidebar minimum. */}
+      <span className="grid max-w-40">
+        {names.map((name) => (
+          <span key={name} className="col-start-1 row-start-1 truncate">
+            {name}
+          </span>
+        ))}
+      </span>
+      <ChevronDownIcon />
     </Button>
   );
 }
@@ -66,7 +63,10 @@ export function SidebarSpaceSwitcher({ onBackdrop }: { onBackdrop: boolean }) {
           />
         }
       >
-        <SpaceSwitcherLabel name={current.name} />
+        <span className="truncate" dir={textDirection(current.name)}>
+          {current.name}
+        </span>
+        <ChevronDownIcon />
         {blockedElsewhere ? (
           <>
             <span

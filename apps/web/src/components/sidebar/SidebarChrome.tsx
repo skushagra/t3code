@@ -122,12 +122,7 @@ export function SidebarBrandWidthProbe({
   isElectron: boolean;
   onWidthChange: (width: number) => void;
 }) {
-  const { switcherSpaces } = useSpaceState();
-  const longestSpaceName = switcherSpaces.reduce<string | null>(
-    (longest, space) =>
-      longest === null || space.name.length > longest.length ? space.name : longest,
-    null,
-  );
+  const spaceNames = useSpaceState().switcherSpaces.map((space) => space.name);
   const observeWidth = (probe: HTMLDivElement) => {
     return observeResize(probe, ([entry]) => {
       if (entry) onWidthChange(entry.borderBoxSize[0]?.inlineSize ?? probe.offsetWidth);
@@ -141,10 +136,10 @@ export function SidebarBrandWidthProbe({
       ref={observeWidth}
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
-        {longestSpaceName === null ? (
+        {spaceNames.length === 0 ? (
           <SidebarBrandMark onBackdrop={false} />
         ) : (
-          <SidebarSpaceSwitcherProbe name={longestSpaceName} />
+          <SidebarSpaceSwitcherProbe names={spaceNames} />
         )}
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>

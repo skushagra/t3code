@@ -213,6 +213,30 @@ describe("uiStateStore persistence", () => {
     });
   });
 
+  it("renaming a workspace keeps its saved project filter", async () => {
+    const tab = Object.assign(new EventTarget(), { localStorage: localStorageStub });
+    vi.stubGlobal("window", tab);
+    vi.resetModules();
+    const { useUiStateStore } = await import("./uiStateStore");
+    const environmentId = EnvironmentId.make("local");
+    const work = { environmentId, spaceId: SpaceId.make("work") };
+    const personal = { environmentId, spaceId: SpaceId.make("personal") };
+    const store = useUiStateStore.getState();
+
+    store.setSidebarProjectScopeKeys(["a"]);
+    store.switchSpace(work, "personal", "work");
+    tab.dispatchEvent(new Event("beforeunload"));
+
+    store.moveSpaceProjectScopeKeys("personal", "home");
+    store.switchSpace(personal, "work", "home");
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(["a"]);
+
+    tab.dispatchEvent(new Event("beforeunload"));
+    expect(
+      JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY)!).sidebarProjectScopeKeysBySpace,
+    ).toEqual({ home: ["a"] });
+  });
+
   it("persists raw UI preferences including thread visit markers", () => {
     const state = makeUiState({
       sidebarExcludedEnvironmentIds: [EnvironmentId.make("studio")],

@@ -133,7 +133,10 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
         rename({ environmentId: ref.environmentId, input: { spaceId: ref.spaceId, name } }),
       ),
     );
-    if (results.every((result) => result._tag === "Success")) setEdit(null);
+    if (results.every((result) => result._tag === "Success")) {
+      setEdit(null);
+      useUiStateStore.getState().moveSpaceProjectScopeKeys(space.key, spaceNameKey(name));
+    }
   };
 
   const move = (index: number, offset: -1 | 1) => {
@@ -153,11 +156,12 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
     const targetRef = target.refs[0];
     if (busy || targetRef === undefined) return;
     const { deletes, missingEnvironmentIds } = planSpaceDelete(space, target);
+    const uiState = useUiStateStore.getState();
+    const previousRef = uiState.currentSpace ?? space.refs[0];
     // Switch first: once the snapshot drops the current space, the sidebar would fall back to
     // the first one until the switch.
-    if (space.key === current?.key && deletes.length > 0) {
-      useUiStateStore.getState().switchSpace(targetRef, null, target.key);
-    }
+    const switched = space.key === current?.key && deletes.length > 0;
+    if (switched) uiState.switchSpace(targetRef, space.key, target.key);
     const results = await settle(
       gt`Could not delete workspace`,
       deletes.map(({ environmentId, spaceId, moveToSpaceId }) =>
@@ -171,7 +175,14 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
         description: gt`They have no "${{ target: target.name }}" workspace to move its projects and chats to.`,
       });
     }
-    if (results.every((result) => result._tag === "Success")) setEdit(null);
+    if (switched && previousRef && results.every((result) => result._tag === "Failure")) {
+      uiState.switchSpace(previousRef, target.key, space.key);
+    }
+    if (results.every((result) => result._tag === "Success")) {
+      setEdit(null);
+      // Copies left on machines without the target keep the name, and with it the filter.
+      if (missingEnvironmentIds.length === 0) uiState.moveSpaceProjectScopeKeys(space.key, null);
+    }
   };
 
   const cancelRenameOnEscape = (event: KeyboardEvent<HTMLInputElement>) => {

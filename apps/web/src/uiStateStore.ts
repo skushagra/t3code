@@ -366,6 +366,16 @@ function switchSpace(
   };
 }
 
+function moveSpaceProjectScopeKeys(state: UiState, fromKey: string, toKey: string | null): UiState {
+  const saved = state.sidebarProjectScopeKeysBySpace;
+  if (fromKey === toKey || !Object.hasOwn(saved, fromKey)) return state;
+  const rest = Object.fromEntries(Object.entries(saved).filter(([key]) => key !== fromKey));
+  return {
+    ...state,
+    sidebarProjectScopeKeysBySpace: toKey === null ? rest : { ...rest, [toKey]: saved[fromKey]! },
+  };
+}
+
 function setPullRequestMergeMethod(state: UiState, method: PullRequestMergeMethod): UiState {
   return state.pullRequestMergeMethod === method
     ? state
@@ -446,6 +456,8 @@ interface UiStateStore extends UiState {
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   /** Keeps the outgoing space's project filter under `fromKey` and restores `toKey`'s. */
   switchSpace: (next: SpaceRef, fromKey: string | null, toKey: string) => void;
+  /** After a space is renamed, or deleted when `toKey` is null. */
+  moveSpaceProjectScopeKeys: (fromKey: string, toKey: string | null) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   reorderProjects: (groups: readonly ProjectOrderGroup[], from: number, to: number) => void;
@@ -455,6 +467,8 @@ interface UiStateStore extends UiState {
 // can change the stored snapshot at any point during the debounce.
 const pendingVisits = new Map<string, "visit" | "unread">();
 let pendingPreferences: Partial<UiState> = {};
+// Spreading pending entries over the stored record cannot remove a key, so removals are kept apart.
+const pendingRemovedSpaceScopeKeys = new Set<string>();
 
 const debouncedPersistState = new Debouncer(
   (state: UiState) => {
@@ -476,12 +490,17 @@ const debouncedPersistState = new Debouncer(
         ...pendingPreferences.projectExpandedById,
       },
       sidebarProjectScopeKeysBySpace: {
-        ...latest.sidebarProjectScopeKeysBySpace,
+        ...Object.fromEntries(
+          Object.entries(latest.sidebarProjectScopeKeysBySpace).filter(
+            ([key]) => !pendingRemovedSpaceScopeKeys.has(key),
+          ),
+        ),
         ...pendingPreferences.sidebarProjectScopeKeysBySpace,
       },
     };
     if (persistState(merged)) {
       pendingPreferences = {};
+      pendingRemovedSpaceScopeKeys.clear();
       pendingVisits.clear();
     }
   },
@@ -507,6 +526,8 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
   switchSpace: (next, fromKey, toKey) => set((state) => switchSpace(state, next, fromKey, toKey)),
+  moveSpaceProjectScopeKeys: (fromKey, toKey) =>
+    set((state) => moveSpaceProjectScopeKeys(state, fromKey, toKey)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
@@ -533,7 +554,15 @@ useUiStateStore.subscribe((state, previous) => {
     const changes: Record<string, string[]> = (pendingPreferences.sidebarProjectScopeKeysBySpace ??=
       {});
     for (const [key, keys] of Object.entries(state.sidebarProjectScopeKeysBySpace)) {
-      if (keys !== previous.sidebarProjectScopeKeysBySpace[key]) changes[key] = keys;
+      if (keys !== previous.sidebarProjectScopeKeysBySpace[key]) {
+        changes[key] = keys;
+        pendingRemovedSpaceScopeKeys.delete(key);
+      }
+    }
+    for (const key of Object.keys(previous.sidebarProjectScopeKeysBySpace)) {
+      if (Object.hasOwn(state.sidebarProjectScopeKeysBySpace, key)) continue;
+      pendingRemovedSpaceScopeKeys.add(key);
+      delete changes[key];
     }
   }
   if (state.currentSpace !== previous.currentSpace) {
