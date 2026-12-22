@@ -119,7 +119,9 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
     if (mode === "create") {
       const ref = { environmentId, spaceId: created.value.id };
       // Until the snapshot lists it, the new space resolves to the first one and would show its chats.
+      setBusy(true);
       await waitForSpaceListed(appAtomRegistry, ref);
+      setBusy(false);
       switchSpace(
         appAtomRegistry,
         router,

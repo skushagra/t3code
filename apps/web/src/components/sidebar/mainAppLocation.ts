@@ -145,6 +145,18 @@ export function getAppModalReturnThreadTarget() {
   return appModalReturnLocations.at(-1)?.threadTarget ?? null;
 }
 
+/** Closing the modal lands on "/" instead of the chat it opened over; no history entry is touched. */
+export function retargetAppModalReturnToHome() {
+  const entry = appModalReturnLocations.at(-1);
+  if (!entry) return;
+  appModalReturnLocations[appModalReturnLocations.length - 1] = {
+    ...entry,
+    href: "/",
+    isHistoryEntry: false,
+    threadTarget: null,
+  };
+}
+
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
   return () => navigate({ href: mainAppHref ?? "/" });

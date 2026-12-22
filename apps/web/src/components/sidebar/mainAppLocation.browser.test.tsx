@@ -4,6 +4,8 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import {
+  getAppModalReturnThreadTarget,
+  retargetAppModalReturnToHome,
   startMainAppLocationTracking,
   useCloseAppModal,
   useNavigateToMainApp,
@@ -166,5 +168,18 @@ describe("main app return location", () => {
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
     router.history.forward();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
+  });
+
+  it("closes Settings to home once its return is retargeted, keeping Settings open until then", async () => {
+    await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+    const router = screen.router!;
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+
+    await settled(router, router.navigate({ href: "/settings/projects" }));
+    retargetAppModalReturnToHome();
+    expect(router.state.location.pathname).toBe("/settings/projects");
+    expect(getAppModalReturnThreadTarget()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 });
