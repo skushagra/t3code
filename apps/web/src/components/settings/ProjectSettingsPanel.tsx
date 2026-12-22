@@ -66,6 +66,8 @@ import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentShell } from "../../state/shell";
+import { moveProjectGroupToSpace } from "../../state/spaceMoves";
+import { useOperableSpaceEnvironmentIds, useSpaceState } from "../../state/spaces";
 import { shellSnapshotSequence } from "@t3tools/client-runtime/state/shell";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -151,6 +153,56 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
         </SelectItem>
       </SelectPopup>
     </Select>
+  );
+}
+
+function WorkspaceRow({ members }: { members: ReadonlyArray<SidebarProjectGroupMember> }) {
+  const gt = useGT();
+  const { switcherSpaces, visibility } = useSpaceState();
+  const operable = useOperableSpaceEnvironmentIds();
+  const currentKey =
+    members
+      .map((member) => visibility.projectSpaceKey(member.environmentId, member.id))
+      .find((key) => key !== null) ?? null;
+  const current = switcherSpaces.find((space) => space.key === currentKey);
+  if (switcherSpaces.length === 0) return null;
+  return (
+    <SettingsRow
+      title={gt`Workspace`}
+      description={gt`Where this project appears in the sidebar.`}
+      control={
+        <Select
+          value={currentKey}
+          onValueChange={(value) => {
+            const target = switcherSpaces.find((space) => space.key === value);
+            if (!target || target.key === currentKey) return;
+            void moveProjectGroupToSpace(
+              appAtomRegistry,
+              members.map((member) => scopeProjectRef(member.environmentId, member.id)),
+              target.name,
+            );
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label={gt`Workspace`}
+            disabled={
+              switcherSpaces.length < 2 ||
+              !members.every((member) => operable.has(member.environmentId))
+            }
+          >
+            <SelectValue>{current?.name}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {switcherSpaces.map((space) => (
+              <SelectItem hideIndicator key={space.key} value={space.key}>
+                {space.name}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }
 
@@ -685,6 +737,7 @@ function ProjectDetail({
                   />
                 }
               />
+              <WorkspaceRow members={allMembers} />
               <SettingsRow
                 title={gt`Archive`}
                 description={

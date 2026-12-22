@@ -175,7 +175,8 @@ import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/pro
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
-import { useSpaceState } from "../state/spaces";
+import { moveProjectGroupToSpace, moveScratchThreadToSpace } from "../state/spaceMoves";
+import { useOperableSpaceEnvironmentIds, useSpaceState } from "../state/spaces";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
   readEnvironmentScope,
@@ -1039,7 +1040,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const messages = useMessages();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
   const excludedEnvironmentIds = new Set(excludedIds);
-  const { current: currentSpace, visibility } = useSpaceState();
+  const { current: currentSpace, visibility, switcherSpaces } = useSpaceState();
+  const operableSpaceEnvironmentIds = useOperableSpaceEnvironmentIds();
   const {
     environments,
     projects,
@@ -1455,6 +1457,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const currentSpaceKey = visibility.projectSpaceKey(group.environmentId, group.id);
+      const otherSpaces = group.memberProjects.every((member) =>
+        operableSpaceEnvironmentIds.has(member.environmentId),
+      )
+        ? switcherSpaces.filter((space) => space.key !== currentSpaceKey)
+        : [];
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
@@ -1468,6 +1476,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
+              ...(otherSpaces.length > 0
+                ? [
+                    {
+                      id: "move-space",
+                      label: gt`Move to workspace`,
+                      children: otherSpaces.map((space) => ({
+                        id: `space:${space.key}`,
+                        label: space.name,
+                      })),
+                    },
+                  ]
+                : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
             ],
             position,
@@ -1475,6 +1495,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure") return;
+        const targetSpace = clicked.value?.startsWith("space:")
+          ? otherSpaces.find((space) => `space:${space.key}` === clicked.value)
+          : undefined;
+        if (targetSpace) {
+          void moveProjectGroupToSpace(
+            appAtomRegistry,
+            group.memberProjects.map((member) => scopeProjectRef(member.environmentId, member.id)),
+            targetSpace.name,
+          );
+          return;
+        }
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
@@ -3423,6 +3454,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
         const isPinned = thread.pinnedAt != null;
+        const isScratchThread =
+          projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.isScratch === true;
+        const currentThreadSpaceKey = visibility.threadSpaceKey(thread);
+        const moveTargets =
+          isScratchThread && operableSpaceEnvironmentIds.has(thread.environmentId)
+            ? switcherSpaces.filter(
+                (space) =>
+                  space.key !== currentThreadSpaceKey &&
+                  space.refs.some((ref) => ref.environmentId === thread.environmentId),
+              )
+            : [];
         const snoozePresets = resolveSnoozePresets(
           new Date(),
           timestampFormat,
@@ -3455,6 +3497,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
+                moveToSpaces: moveTargets,
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
@@ -3500,6 +3543,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   messages,
                 );
           if (preset) attemptSnooze(threadRef, preset);
+          return;
+        }
+        if (clicked.value?.startsWith("space:")) {
+          const target = moveTargets
+            .find((space) => `space:${space.key}` === clicked.value)
+            ?.refs.find((ref) => ref.environmentId === thread.environmentId);
+          if (target) void moveScratchThreadToSpace(appAtomRegistry, thread, target);
           return;
         }
         switch (clicked.value) {

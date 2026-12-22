@@ -28,6 +28,8 @@ export type ThreadActionMenuId =
   | "hand-off"
   | "share-guest"
   | "move-workspace"
+  | "move-space"
+  | `space:${string}`
   | "continue-elsewhere"
   | "copy"
   | "copy-path"
@@ -138,6 +140,8 @@ export interface ThreadActionMenuState {
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
+  /** Other workspaces a scratch chat can move to, keyed by switcher key. Empty or absent hides the entry. */
+  readonly moveToSpaces?: ReadonlyArray<{ readonly key: string; readonly name: string }>;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
@@ -434,6 +438,18 @@ export function buildSidebarThreadMenuItems(
             id: "move-workspace" as const,
             label: resolve(msg("Move to project…")),
             disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.moveToSpaces && state.moveToSpaces.length > 0
+      ? [
+          {
+            id: "move-space" as const,
+            label: resolve(msg("Move to workspace")),
+            children: state.moveToSpaces.map((space) => ({
+              id: `space:${space.key}` as const,
+              label: space.name,
+            })),
           },
         ]
       : []),

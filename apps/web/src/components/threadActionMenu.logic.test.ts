@@ -114,4 +114,17 @@ describe("buildSidebarThreadMenuItems", () => {
       "delete",
     ]);
   });
+
+  it("offers the other workspaces as a submenu only when asked", () => {
+    const state = { ...baseState, confirmsDelete: false, grouped: false };
+    const ids = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+      list.flatMap((item) => [item.id, ...ids(item.children ?? [])]);
+    expect(ids(buildSidebarThreadMenuItems(state))).not.toContain("move-space");
+    const items = buildSidebarThreadMenuItems({
+      ...state,
+      moveToSpaces: [{ key: "work", name: "Work" }],
+    });
+    expect(ids(items)).toContain("space:work");
+    expect(ids(items)).toContain("move-space");
+  });
 });
