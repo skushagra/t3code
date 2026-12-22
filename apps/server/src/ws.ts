@@ -159,6 +159,7 @@ import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.t
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
+import * as ScratchpadService from "./scratchpads/ScratchpadService.ts";
 import * as SpaceService from "./spaces/SpaceService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -3390,6 +3391,7 @@ const layerWsRpc = (
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const spaces = yield* SpaceService.SpaceService;
+        const scratchpads = yield* ScratchpadService.ScratchpadService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -3992,6 +3994,13 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(
               Effect.andThen(homeWidgets.delete(input.id)),
             ),
+          [WS_METHODS.scratchpadSubscribe]: (input) => scratchpads.subscribe(input.threadId),
+          [WS_METHODS.scratchpadWrite]: (input) => scratchpads.writeAsUser(input),
+          [WS_METHODS.scratchpadClear]: (input) => scratchpads.clear(input.threadId),
+          [WS_METHODS.scratchpadRestorePrevious]: (input) =>
+            scratchpads.restorePrevious(input.threadId),
+          [WS_METHODS.scratchpadSetSettings]: (input) => scratchpads.setSettings(input),
+          [WS_METHODS.scratchpadSaveAs]: (input) => scratchpads.saveAs(input),
           [WS_METHODS.spacesSubscribe]: (_input) => spaces.subscribeSnapshot(),
           [WS_METHODS.spacesCreate]: (input) => spaces.create(input),
           [WS_METHODS.spacesRename]: (input) =>
