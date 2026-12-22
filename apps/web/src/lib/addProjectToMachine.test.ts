@@ -28,6 +28,7 @@ vi.mock("../state/projectClones", async () => {
 });
 vi.mock("../state/sourceControl", () => ({ sourceControlEnvironment: {} }));
 vi.mock("../state/projects", () => ({ projectEnvironment: {} }));
+vi.mock("../state/spaceMoves", () => ({ assignNewProjectToCurrentSpace: vi.fn() }));
 vi.mock("../components/sourceControlAppAccessToast", () => ({
   suggestAppAccessForRemote: vi.fn(() => startHandled.resolve()),
 }));

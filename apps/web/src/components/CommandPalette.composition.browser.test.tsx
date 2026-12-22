@@ -188,6 +188,24 @@ vi.mock("../state/query", async (original) => ({
     return { data, isLoading: false, isPending: scopes.isBrowsePending };
   },
 }));
+vi.mock("../state/spaces", async (original) => {
+  const { buildSpaceVisibility } = await import("@t3tools/client-runtime/state/spaces");
+  const noSpaces = {
+    switcherSpaces: [],
+    current: null,
+    visibility: buildSpaceVisibility({
+      snapshots: new Map(),
+      current: null,
+      scratchProjectKeys: new Set(),
+    }),
+    blockedByKey: new Map<string, number>(),
+  };
+  return {
+    ...(await original<typeof import("../state/spaces")>()),
+    useSpaceState: () => noSpaces,
+    useOperableSpaceEnvironmentIds: () => new Set(),
+  };
+});
 vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => [],
 }));

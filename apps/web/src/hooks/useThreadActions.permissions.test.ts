@@ -158,6 +158,7 @@ vi.mock("../state/threads", () => ({
     ].map((action) => [action, action]),
   ),
 }));
+vi.mock("../state/spaceMoves", () => ({ assignNewProjectToCurrentSpace: vi.fn() }));
 vi.mock("../state/vcs", () => ({
   vcsEnvironment: { removeWorktree: "removeWorktree", refreshStatus: "refreshStatus" },
 }));
