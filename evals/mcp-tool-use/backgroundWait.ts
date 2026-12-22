@@ -39,7 +39,9 @@ import * as ThreadHandoff from "../../apps/server/src/peer/handoff/ThreadHandoff
 import * as PeerLinks from "../../apps/server/src/peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../apps/server/src/peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../../apps/server/src/persistence/Sqlite.ts";
+import * as ManagedProjectFolders from "../../apps/server/src/project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
+import * as SpaceService from "../../apps/server/src/spaces/SpaceService.ts";
 
 const threadId = ThreadId.make("mcp-tool-use-eval");
 const providerThreadId = ProviderThreadId.make("provider-thread:mcp-tool-use-eval");
@@ -111,6 +113,14 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
       ),
       Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
       Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+      Layer.provide(
+        Layer.merge(
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+          }),
+          Layer.mock(SpaceService.SpaceService)({}),
+        ),
+      ),
     ),
   );
   type Entry = Parameters<McpServer.McpServer["Service"]["addTool"]>[0];
