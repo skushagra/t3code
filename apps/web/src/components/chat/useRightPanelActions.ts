@@ -362,6 +362,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     },
     "threadPanel.toggle": () => toggleThreadPanel(),
     "diff.toggle": () => onToggleDiff(),
+    "scratchpad.open": () => {
+      if (!isServerThread) return false;
+      addScratchpadSurface();
+    },
   } satisfies ChatShortcutCommands;
 
   return {

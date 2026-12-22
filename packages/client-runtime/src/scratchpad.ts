@@ -41,7 +41,7 @@ export function confirmSave(
   return { ...local, baseRevision: result.revision, dirty: local.text !== sentText };
 }
 
-export function scratchpadFileStem(title: string): string {
+function scratchpadFileStem(title: string): string {
   const stem = title.replace(/[/\\:*?"<>|\p{Cc}]/gu, "-").trim();
   // By code point, so the cap never splits a surrogate pair.
   return Array.from(stem).slice(0, 80).join("") || "scratchpad";
