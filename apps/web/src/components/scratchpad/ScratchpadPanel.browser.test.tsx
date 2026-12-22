@@ -1,0 +1,254 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  EnvironmentId,
+  ThreadId,
+  type ScratchpadState,
+  type ScratchpadThreadInput,
+  type ScratchpadWriteInput,
+  type ScratchpadWriteResult,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+
+import { act, fakeTimers, render } from "../../../test/render";
+import { isMacPlatform } from "~/lib/utils";
+import { ScratchpadView } from "./ScratchpadPanel";
+import { type ScratchpadSource, useScratchpadController } from "./useScratchpadController";
+
+const environmentId = EnvironmentId.make("scratchpad-panel-test");
+const threadA = ThreadId.make("thread-a");
+const threadB = ThreadId.make("thread-b");
+const copyKey = (threadId: string) => `t3:scratchpad:${environmentId}:${threadId}`;
+
+type PadResult = AsyncResult.AsyncResult<ScratchpadState>;
+
+/** A server that streams each chat's pad from a writable atom and records the commands sent. */
+function setup() {
+  for (const threadId of [threadA, threadB]) localStorage.removeItem(copyKey(threadId));
+  const pads = Atom.family((_threadId: string) =>
+    Atom.make<PadResult>(AsyncResult.initial()).pipe(Atom.keepAlive),
+  );
+  const write = vi.fn(
+    (_input: { environmentId: EnvironmentId; input: ScratchpadWriteInput }) =>
+      Effect.succeed<ScratchpadWriteResult>({
+        revision: "rev-saved",
+        replacedNewer: false,
+      }) as Effect.Effect<ScratchpadWriteResult>,
+  );
+  const restore = vi.fn(
+    (_input: { environmentId: EnvironmentId; input: ScratchpadThreadInput }) => Effect.void,
+  );
+  const source: ScratchpadSource = {
+    live: ({ input }) => pads(input.threadId),
+    write: { label: "write", run: (_registry, input) => write(input) },
+    clear: { label: "clear", run: () => Effect.void },
+    restorePrevious: { label: "restore", run: (_registry, input) => restore(input) },
+    setSettings: { label: "settings", run: () => Effect.void },
+  };
+  const registry = AtomRegistry.make();
+  return {
+    registry,
+    write,
+    restore,
+    /** Renders the pad of `threadId` as the right panel would. */
+    panel: (threadId = threadA) => (
+      <RegistryContext.Provider value={registry}>
+        <Pad threadId={threadId} source={source} />
+      </RegistryContext.Provider>
+    ),
+    emit: (threadId: ThreadId, content: string, revision: string) =>
+      act(() =>
+        registry.set(
+          pads(threadId),
+          AsyncResult.success({
+            threadId,
+            content,
+            revision,
+            language: "markdown",
+            agentAccess: false,
+            savePath: null,
+            hasPrevious: false,
+          }),
+        ),
+      ),
+    [Symbol.dispose]() {
+      registry.dispose();
+      for (const threadId of [threadA, threadB]) localStorage.removeItem(copyKey(threadId));
+    },
+  };
+}
+
+function Pad({ threadId, source }: { threadId: ThreadId; source: ScratchpadSource }) {
+  const pad = useScratchpadController({ environmentId, threadId }, source);
+  return <ScratchpadView pad={pad} canWrite chatKey={`${environmentId}:${threadId}`} />;
+}
+
+function editor() {
+  for (const element of document.querySelectorAll("*")) {
+    const content = element.shadowRoot?.querySelector<HTMLElement>("[data-content]");
+    if (content) return content;
+  }
+  return null;
+}
+
+async function showsText(text: string) {
+  await expect.poll(() => editor()?.textContent ?? "").toContain(text);
+}
+
+/** Puts the caret at the end of the pad, before fake timers so the editor settles first. */
+async function focusEnd() {
+  await expect.poll(() => editor()?.getAttribute("contenteditable")).toBe("true");
+  await userEvent.click(editor()!);
+  await userEvent.keyboard(
+    isMacPlatform(navigator.platform) ? "{Meta>}{ArrowDown}{/Meta}" : "{Control>}{End}{/Control}",
+  );
+}
+
+const sent = (threadId: ThreadId, content: string, baseRevision: string) => ({
+  environmentId,
+  input: { threadId, content, baseRevision },
+});
+
+describe("ScratchpadPanel", () => {
+  it("typing saves once, 500 ms after the last keystroke, with the base revision", async () => {
+    using test = setup();
+    await using _screen = await render(test.panel());
+    await test.emit(threadA, "hello", "rev-1");
+    await showsText("hello");
+    await focusEnd();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("x");
+    await vi.advanceTimersByTimeAsync(300);
+    await userEvent.keyboard("y");
+    await vi.advanceTimersByTimeAsync(499);
+    expect(test.write).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(test.write).toHaveBeenCalledExactlyOnceWith(sent(threadA, "helloxy", "rev-1"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(test.write).toHaveBeenCalledOnce();
+  });
+
+  it("a remote update replaces the text while clean and is ignored while edits are unsaved", async () => {
+    using test = setup();
+    await using _screen = await render(test.panel());
+    await test.emit(threadA, "one", "rev-1");
+    await showsText("one");
+    await test.emit(threadA, "two", "rev-2");
+    await showsText("two");
+    await focusEnd();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("x");
+    await test.emit(threadA, "three", "rev-3");
+    expect(editor()?.textContent).toContain("twox");
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(test.write).toHaveBeenCalledExactlyOnceWith(sent(threadA, "twox", "rev-2"));
+    expect(editor()?.textContent).not.toContain("three");
+  });
+
+  it("switching threadId with a pending edit saves it to the old thread, not the new one", async () => {
+    using test = setup();
+    await using screen = await render(test.panel());
+    await test.emit(threadA, "alpha", "rev-a");
+    await showsText("alpha");
+    await focusEnd();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("x");
+    await screen.rerender(test.panel(threadB));
+    await test.emit(threadB, "beta", "rev-b");
+
+    expect(test.write).toHaveBeenCalledExactlyOnceWith(sent(threadA, "alphax", "rev-a"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(test.write).toHaveBeenCalledOnce();
+    await showsText("beta");
+  });
+
+  it("a leftover local copy is shown and saved on mount", async () => {
+    using test = setup();
+    localStorage.setItem(
+      copyKey(threadA),
+      JSON.stringify({ text: "left over", baseRevision: "rev-0" }),
+    );
+    await using _screen = await render(test.panel());
+    await showsText("left over");
+
+    await test.emit(threadA, "server text", "rev-1");
+
+    expect(test.write).toHaveBeenCalledExactlyOnceWith(sent(threadA, "left over", "rev-0"));
+    await expect.poll(() => localStorage.getItem(copyKey(threadA))).toBeNull();
+    await showsText("left over");
+  });
+
+  it("text over 1 MB shows 'Too large to keep (1 MB max). Trim it or Save as a file.' and sends no save", async () => {
+    using test = setup();
+    // 10,486 lines of 100 bytes: just over 1 MB.
+    const tooLarge = `${"x".repeat(99)}\n`.repeat(10_486);
+    const copy = JSON.stringify({ text: tooLarge, baseRevision: "rev-0" });
+    localStorage.setItem(copyKey(threadA), copy);
+    await using screen = await render(test.panel());
+    await test.emit(threadA, "small", "rev-1");
+
+    await expect
+      .element(screen.getByText("Too large to keep (1 MB max). Trim it or Save as a file."))
+      .toBeVisible();
+    using _timers = fakeTimers();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(test.write).not.toHaveBeenCalled();
+    expect(localStorage.getItem(copyKey(threadA))).toBe(copy);
+  });
+
+  it("a replacedNewer result shows 'Your edits replaced newer changes.' and Restore calls restorePrevious", async () => {
+    using test = setup();
+    test.write.mockReturnValue(Effect.succeed({ revision: "rev-2", replacedNewer: true }));
+    await using screen = await render(test.panel());
+    await test.emit(threadA, "hello", "rev-1");
+    await showsText("hello");
+    await focusEnd();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("x");
+    await vi.advanceTimersByTimeAsync(500);
+    await expect.element(screen.getByText("Your edits replaced newer changes.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Restore", exact: true }));
+
+    await expect
+      .poll(() => test.restore.mock.calls)
+      .toEqual([[{ environmentId, input: { threadId: threadA } }]]);
+  });
+
+  it("an agent write that lands after the user's save but before its response is shown once the save confirms", async () => {
+    using test = setup();
+    let respond = (_result: ScratchpadWriteResult) => {};
+    test.write.mockReturnValue(
+      Effect.promise(
+        () =>
+          new Promise<ScratchpadWriteResult>((resolve) => {
+            respond = resolve;
+          }),
+      ),
+    );
+    await using _screen = await render(test.panel());
+    await test.emit(threadA, "hello", "rev-1");
+    await showsText("hello");
+    await focusEnd();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("x");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(test.write).toHaveBeenCalledOnce();
+    // The save's own echo, then the agent's write, both while the save is unanswered.
+    await test.emit(threadA, "hellox", "rev-2");
+    await test.emit(threadA, "agent note", "rev-3");
+    expect(editor()?.textContent).toContain("hellox");
+
+    await act(() => respond({ revision: "rev-2", replacedNewer: false }));
+
+    await showsText("agent note");
+  });
+});

@@ -1,0 +1,421 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  confirmSave,
+  editLocal,
+  exceedsScratchpadCap,
+  reconcileRemote,
+  type ScratchpadLocal,
+} from "@t3tools/client-runtime/scratchpad";
+import {
+  atomCommandFailureMessage,
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  type AtomCommand,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  SCRATCHPAD_DEFAULT_LANGUAGE,
+  SCRATCHPAD_MAX_BYTES,
+  type EnvironmentId,
+  type ScratchpadSettingsInput,
+  type ScratchpadState,
+  type ScratchpadThreadInput,
+  type ScratchpadWriteInput,
+  type ScratchpadWriteResult,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
+import { getMessages } from "gt-react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
+
+import { serverEnvironment } from "~/state/server";
+
+import { toastManager } from "../ui/toast";
+import {
+  clearScratchpadLocalCopy,
+  readScratchpadLocalCopy,
+  writeScratchpadLocalCopy,
+} from "./scratchpadLocalCopy";
+
+const SAVE_DELAY_MS = 500;
+const RETRY_DELAY_MS = 3_000;
+
+export type ScratchpadSaveState = "saved" | "saving" | "unsaved" | "too_large";
+
+export interface ScratchpadTarget {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}
+
+export interface ScratchpadController {
+  /** False until the pad is read, unless edits were left over from an earlier visit. */
+  readonly ready: boolean;
+  readonly text: string;
+  readonly language: string;
+  readonly agentAccess: boolean;
+  readonly hasPrevious: boolean;
+  readonly savePath: string | null;
+  readonly saveState: ScratchpadSaveState;
+  /** The last save landed over changes this window had not seen; they are the previous version. */
+  readonly replacedNewer: boolean;
+  readonly onTextChange: (text: string) => void;
+  readonly setLanguage: (id: string) => void;
+  readonly setAgentAccess: (on: boolean) => void;
+  readonly clear: () => void;
+  readonly restorePrevious: () => void;
+  readonly dismissNotice: () => void;
+}
+
+interface SessionState {
+  readonly local: ScratchpadLocal | null;
+  readonly remote: ScratchpadState | null;
+  readonly tooLarge: boolean;
+  readonly saving: boolean;
+  readonly failed: boolean;
+  readonly replacedNewer: boolean;
+  /** Settings chosen here that the pad has not reflected back yet. */
+  readonly language: string | null;
+  readonly agentAccess: boolean | null;
+}
+
+interface EnvironmentInput<I> {
+  readonly environmentId: EnvironmentId;
+  readonly input: I;
+}
+
+type ScratchpadThreadCommand = AtomCommand<EnvironmentInput<ScratchpadThreadInput>, void, unknown>;
+
+/** The pad's live state and the commands that change it. */
+export interface ScratchpadSource {
+  readonly live: (
+    target: EnvironmentInput<ScratchpadThreadInput>,
+  ) => Atom.Atom<AsyncResult.AsyncResult<ScratchpadState, unknown>>;
+  readonly write: AtomCommand<
+    EnvironmentInput<ScratchpadWriteInput>,
+    ScratchpadWriteResult,
+    unknown
+  >;
+  readonly clear: ScratchpadThreadCommand;
+  readonly restorePrevious: ScratchpadThreadCommand;
+  readonly setSettings: AtomCommand<EnvironmentInput<ScratchpadSettingsInput>, void, unknown>;
+}
+
+const serverScratchpadSource: ScratchpadSource = {
+  live: serverEnvironment.scratchpadLive,
+  write: serverEnvironment.writeScratchpad,
+  clear: serverEnvironment.clearScratchpad,
+  restorePrevious: serverEnvironment.restoreScratchpadPrevious,
+  setSettings: serverEnvironment.setScratchpadSettings,
+};
+
+// A UTF-16 unit is at most 3 UTF-8 bytes, so most text skips encoding on every keystroke.
+const overCap = (text: string) =>
+  text.length * 3 > SCRATCHPAD_MAX_BYTES && exceedsScratchpadCap(text);
+
+async function reportFailure(result: AtomCommandResult<unknown, unknown>) {
+  if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+  toastManager.add({
+    type: "error",
+    title: atomCommandFailureMessage(result, await getMessages()),
+  });
+}
+
+/**
+ * One chat's pad: its subscription, its unsaved edits and the saves that carry them. Every save
+ * goes to the chat the session was made for, so a save can never land on another chat.
+ */
+class ScratchpadSession {
+  readonly threadKey: string;
+  private state: SessionState;
+  private readonly listeners = new Set<() => void>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private inFlight: Promise<void> | null = null;
+  /** Counts pad emissions, so a save can tell what arrived while it was out. */
+  private arrivals = 0;
+  private mounted = false;
+
+  constructor(
+    readonly registry: AtomRegistry.AtomRegistry,
+    readonly source: ScratchpadSource,
+    readonly target: ScratchpadTarget,
+  ) {
+    this.threadKey = `${target.environmentId}:${target.threadId}`;
+    const copy = readScratchpadLocalCopy(target);
+    const local =
+      copy === null
+        ? null
+        : {
+            threadKey: this.threadKey,
+            text: copy.text,
+            baseRevision: copy.baseRevision,
+            dirty: true,
+          };
+    this.state = {
+      local,
+      remote: null,
+      tooLarge: local !== null && overCap(local.text),
+      saving: false,
+      failed: false,
+      replacedNewer: false,
+      language: null,
+      agentAccess: null,
+    };
+  }
+
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  readonly getSnapshot = () => this.state;
+
+  /** Runs while mounted. Stopping flushes unsaved edits to this session's chat. */
+  readonly start = () => {
+    this.mounted = true;
+    const { environmentId, threadId } = this.target;
+    const unsubscribe = this.registry.subscribe(
+      this.source.live({ environmentId, input: { threadId } }),
+      this.receive,
+      { immediate: true },
+    );
+    const flush = () => this.flush();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      this.mounted = false;
+      unsubscribe();
+      window.removeEventListener("pagehide", flush);
+      this.flush();
+    };
+  };
+
+  readonly onTextChange = (text: string) => {
+    const current = this.state.local;
+    if (current === null || text === current.text) return;
+    const local = editLocal(current, text);
+    writeScratchpadLocalCopy(this.target, { text, baseRevision: local.baseRevision });
+    this.update({ local, tooLarge: overCap(text) });
+    this.schedule(SAVE_DELAY_MS);
+  };
+
+  readonly setLanguage = (language: string) => this.changeSettings({ language });
+
+  readonly setAgentAccess = (agentAccess: boolean) => this.changeSettings({ agentAccess });
+
+  readonly clear = () => {
+    void this.replace(this.source.clear, "scratchpad clear");
+  };
+
+  readonly restorePrevious = () => {
+    void this.replace(this.source.restorePrevious, "scratchpad restore").then((restored) => {
+      if (restored) this.update({ replacedNewer: false });
+    });
+  };
+
+  readonly dismissNotice = () => this.update({ replacedNewer: false });
+
+  private update(patch: Partial<SessionState>) {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+
+  private readonly receive = (result: AsyncResult.AsyncResult<ScratchpadState, unknown>) => {
+    if (!AsyncResult.isSuccess(result) || result.value === this.state.remote) return;
+    const remote = result.value;
+    const first = this.state.remote === null;
+    this.arrivals += 1;
+    const local = reconcileRemote(this.state.local, remote, this.threadKey);
+    this.update({
+      remote,
+      local,
+      tooLarge: overCap(local.text),
+      language: this.state.language === remote.language ? null : this.state.language,
+      agentAccess: this.state.agentAccess === remote.agentAccess ? null : this.state.agentAccess,
+    });
+    // Left-over edits wait for the first read, so the read cannot arrive after their save and
+    // be taken for an agent's later write.
+    if (first && local.dirty) this.send();
+  };
+
+  private schedule(delay: number) {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.send();
+    }, delay);
+  }
+
+  private flush() {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.send(true);
+  }
+
+  /** One save at a time; edits made while one is out go once it settles. */
+  private send(beforeFirstRead = false) {
+    const local = this.state.local;
+    if (this.inFlight !== null || local === null || !local.dirty || this.state.tooLarge) return;
+    if (this.state.remote === null && !beforeFirstRead) return;
+    const sentText = local.text;
+    const sentAt = this.arrivals;
+    const { environmentId, threadId } = this.target;
+    this.update({ saving: true });
+    this.inFlight = runAtomCommand(
+      this.registry,
+      this.source.write,
+      { environmentId, input: { threadId, content: sentText, baseRevision: local.baseRevision } },
+      // "Not saved" shows the failure; logging every retry would flood the console.
+      { label: "scratchpad save", reportFailure: false },
+    ).then((result) => {
+      this.inFlight = null;
+      this.settle(result, sentText, sentAt);
+    });
+  }
+
+  private settle(
+    result: AtomCommandResult<ScratchpadWriteResult, unknown>,
+    sentText: string,
+    sentAt: number,
+  ) {
+    const current = this.state.local;
+    if (current === null) return;
+    if (result._tag === "Failure") {
+      this.update({ saving: false, failed: true });
+      if (this.mounted && this.timer === null) this.schedule(RETRY_DELAY_MS);
+      return;
+    }
+    let local = confirmSave(current, sentText, result.value);
+    const remote = this.state.remote;
+    // Emissions that arrived while the save was out were skipped as unsaved edits. Show the
+    // latest now, unless it is this save's own text.
+    if (
+      !local.dirty &&
+      remote !== null &&
+      this.arrivals > sentAt &&
+      remote.revision !== result.value.revision
+    ) {
+      local = reconcileRemote(local, remote, this.threadKey);
+    }
+    if (!local.dirty) this.clearCopy(sentText);
+    else if (this.mounted) {
+      writeScratchpadLocalCopy(this.target, { text: local.text, baseRevision: local.baseRevision });
+    }
+    this.update({
+      local,
+      tooLarge: overCap(local.text),
+      saving: false,
+      failed: false,
+      replacedNewer: this.state.replacedNewer || result.value.replacedNewer,
+    });
+    if (local.dirty && this.timer === null) this.send(!this.mounted);
+  }
+
+  /** Leaves a newer copy alone: another window or a remount may have stored it meanwhile. */
+  private clearCopy(savedText: string) {
+    if (readScratchpadLocalCopy(this.target)?.text === savedText) {
+      clearScratchpadLocalCopy(this.target);
+    }
+  }
+
+  /** Saves pending edits first, so the server keeps them as the previous version. */
+  private async replace(command: ScratchpadThreadCommand, label: string): Promise<boolean> {
+    this.flush();
+    while (this.inFlight !== null) await this.inFlight;
+    const before = this.state.local;
+    // Edits that cannot be saved would be lost, unless they are over the cap and never could be.
+    if (before === null || (before.dirty && !this.state.tooLarge)) return false;
+    const sentAt = this.arrivals;
+    const { environmentId, threadId } = this.target;
+    const result = await runAtomCommand(
+      this.registry,
+      command,
+      { environmentId, input: { threadId } },
+      { label },
+    );
+    if (result._tag === "Failure") {
+      void reportFailure(result);
+      return false;
+    }
+    // Typing since then stands; text adopted since then is already the new text.
+    if (this.state.local !== before) return true;
+    let local: ScratchpadLocal = { ...before, dirty: false };
+    const remote = this.state.remote;
+    if (remote !== null && this.arrivals > sentAt) {
+      local = reconcileRemote(local, remote, this.threadKey);
+    }
+    this.clearCopy(before.text);
+    this.update({ local, tooLarge: overCap(local.text), failed: false });
+    return true;
+  }
+
+  private changeSettings(
+    change: { readonly language: string } | { readonly agentAccess: boolean },
+  ) {
+    this.update(change);
+    const { environmentId, threadId } = this.target;
+    void runAtomCommand(
+      this.registry,
+      this.source.setSettings,
+      { environmentId, input: { threadId, ...change } },
+      { label: "scratchpad settings" },
+    ).then((result) => {
+      if (result._tag === "Success") return;
+      // Shows the pad's own setting again, unless a newer choice replaced this one.
+      if ("language" in change && this.state.language === change.language) {
+        this.update({ language: null });
+      }
+      if ("agentAccess" in change && this.state.agentAccess === change.agentAccess) {
+        this.update({ agentAccess: null });
+      }
+      void reportFailure(result);
+    });
+  }
+}
+
+export function useScratchpadController(
+  { environmentId, threadId }: ScratchpadTarget,
+  source: ScratchpadSource = serverScratchpadSource,
+): ScratchpadController {
+  const registry = useContext(RegistryContext);
+  const [session, setSession] = useState(
+    () => new ScratchpadSession(registry, source, { environmentId, threadId }),
+  );
+  if (
+    session.registry !== registry ||
+    session.source !== source ||
+    session.target.environmentId !== environmentId ||
+    session.target.threadId !== threadId
+  ) {
+    setSession(new ScratchpadSession(registry, source, { environmentId, threadId }));
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the session owns the pad's subscription, save timers and pagehide; stopping it on a chat switch or unmount flushes unsaved edits to its own chat
+  useEffect(() => session.start(), [session]);
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const { local, remote } = state;
+  const saveState: ScratchpadSaveState = state.tooLarge
+    ? "too_large"
+    : state.saving
+      ? "saving"
+      : local?.dirty !== true
+        ? "saved"
+        : state.failed || remote === null
+          ? "unsaved"
+          : "saving";
+  return {
+    ready: local !== null,
+    text: local?.text ?? "",
+    language: state.language ?? remote?.language ?? SCRATCHPAD_DEFAULT_LANGUAGE,
+    agentAccess: state.agentAccess ?? remote?.agentAccess ?? false,
+    hasPrevious: remote?.hasPrevious ?? false,
+    savePath: remote?.savePath ?? null,
+    saveState,
+    replacedNewer: state.replacedNewer,
+    onTextChange: session.onTextChange,
+    setLanguage: session.setLanguage,
+    setAgentAccess: session.setAgentAccess,
+    clear: session.clear,
+    restorePrevious: session.restorePrevious,
+    dismissNotice: session.dismissNotice,
+  };
+}

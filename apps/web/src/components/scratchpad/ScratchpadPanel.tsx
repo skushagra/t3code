@@ -1,0 +1,207 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { FileContents, SupportedLanguages } from "@pierre/diffs";
+import { Editor, type EditorFactory } from "@pierre/diffs/edit";
+import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { XIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useTheme } from "~/hooks/useTheme";
+import { fnv1a32, useDiffThemeName } from "~/lib/diffRendering";
+import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { serverEnvironment } from "~/state/server";
+
+import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
+import { FileSurfaceNotice } from "../files/fileSurfaceChrome";
+import { useEditableAfterHighlight } from "../files/useEditableAfterHighlight";
+import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
+import { SCRATCHPAD_LANGUAGES, scratchpadLanguage } from "./scratchpadLanguages";
+import { type ScratchpadController, useScratchpadController } from "./useScratchpadController";
+
+const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
+  new Editor(editorType, options, editStateKey);
+
+const padFile = (chatKey: string, contents: string, lang: SupportedLanguages): FileContents => ({
+  name: "scratchpad",
+  contents,
+  lang,
+  // Keyed by content, so a reopened pad never reuses highlighting cached for other text.
+  cacheKey: `scratchpad:${chatKey}:${lang}:${contents.length}:${fnv1a32(contents).toString(36)}`,
+});
+
+export interface ScratchpadPanelProps {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  /** Names the file "Save as…" suggests. */
+  readonly threadTitle: string;
+  /** Where "Save as…" suggests saving; the home folder when null. */
+  readonly projectRoot: string | null;
+  readonly onSaveAs?: () => void;
+}
+
+/** The chat's pad, beside the chat. */
+export default function ScratchpadPanel(props: ScratchpadPanelProps) {
+  const canWrite = useAtomValue(
+    serverEnvironment.writeScratchpad.permissionAtom(props.environmentId),
+  );
+  const pad = useScratchpadController(props);
+  return (
+    <DiffWorkerPoolProvider>
+      <ScratchpadView
+        pad={pad}
+        canWrite={canWrite}
+        chatKey={`${props.environmentId}:${props.threadId}`}
+        {...(props.onSaveAs === undefined ? {} : { onSaveAs: props.onSaveAs })}
+      />
+    </DiffWorkerPoolProvider>
+  );
+}
+
+interface ScratchpadViewProps {
+  readonly pad: ScratchpadController;
+  readonly canWrite: boolean;
+  /** Names the chat the pad belongs to. */
+  readonly chatKey: string;
+  readonly onSaveAs?: () => void;
+}
+
+/** The pad's toolbar, notices and editor. */
+export function ScratchpadView(props: ScratchpadViewProps) {
+  // Keyed by chat, so the editor and its undo history never carry over to another chat's pad.
+  return <ScratchpadSurface key={props.chatKey} {...props} />;
+}
+
+function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewProps) {
+  const gt = useGT();
+  const m = useMessages();
+  const { resolvedTheme } = useTheme();
+  const diffThemeName = useDiffThemeName(resolvedTheme);
+  const lang = scratchpadLanguage(pad.language).id;
+  const [shown, setShown] = useState(() => padFile(chatKey, pad.text, lang));
+  // The text in the editor. The pad's text differs from it only when it came from elsewhere (the
+  // server, Clear, Restore), and only then does the editor get a new file.
+  const [held, setHeld] = useState(pad.text);
+  if (pad.text !== held || lang !== shown.lang) {
+    setHeld(pad.text);
+    setShown(padFile(chatKey, pad.text, lang));
+  }
+  const { ready: highlighted, onPostRender } = useEditableAfterHighlight(shown);
+  const locked = !pad.ready || !canWrite;
+  const languages = SCRATCHPAD_LANGUAGES.map((entry) => ({
+    value: entry.id,
+    label: m(entry.label),
+  }));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-3 py-1.5">
+        <div className="w-36 shrink-0">
+          <Select
+            value={lang}
+            items={languages}
+            disabled={locked}
+            onValueChange={(value: string | null) => {
+              if (value) pad.setLanguage(value);
+            }}
+          >
+            <SelectTrigger size="xs" aria-label={gt`Language`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {languages.map((entry) => (
+                <SelectItem key={entry.value} value={entry.value}>
+                  {entry.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+        <label className="flex items-center gap-1.5 text-xs">
+          <Switch
+            size="sm"
+            checked={pad.agentAccess}
+            disabled={locked}
+            onCheckedChange={(checked) => pad.setAgentAccess(checked)}
+          />
+          <T>Share with agent</T>
+        </label>
+        <span className="min-w-0 flex-1" />
+        {pad.saveState === "unsaved" ? (
+          <span role="status" className="text-xs text-muted-foreground">
+            <T>Not saved</T>
+          </span>
+        ) : null}
+        {pad.hasPrevious ? (
+          <Button size="xs" variant="ghost" disabled={locked} onClick={pad.restorePrevious}>
+            <T>Restore previous version</T>
+          </Button>
+        ) : null}
+        <Button size="xs" variant="ghost" disabled={locked || pad.text === ""} onClick={pad.clear}>
+          <T context="verb, empties the scratchpad">Clear</T>
+        </Button>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!pad.ready || onSaveAs === undefined}
+          onClick={onSaveAs}
+        >
+          <T>Save as…</T>
+        </Button>
+      </div>
+      {pad.replacedNewer ? (
+        <FileSurfaceNotice>
+          <span className="flex items-center gap-2">
+            <span className="min-w-0 flex-1">
+              <T>Your edits replaced newer changes.</T>
+            </span>
+            <Button size="xs" variant="outline" disabled={!canWrite} onClick={pad.restorePrevious}>
+              <T context="verb, brings back the text a save replaced">Restore</T>
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Dismiss`}
+              onClick={pad.dismissNotice}
+            >
+              <XIcon />
+            </Button>
+          </span>
+        </FileSurfaceNotice>
+      ) : null}
+      {pad.saveState === "too_large" ? (
+        <FileSurfaceNotice>
+          <T>Too large to keep (1 MB max). Trim it or Save as a file.</T>
+        </FileSurfaceNotice>
+      ) : null}
+      {pad.ready ? (
+        <EditProvider createEditor={createEditor}>
+          <Virtualizer
+            className="min-h-0 flex-1 overflow-auto"
+            config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+          >
+            <File
+              file={shown}
+              edit={highlighted && canWrite}
+              onEditChange={({ file }) => {
+                setHeld(file.contents);
+                pad.onTextChange(file.contents);
+              }}
+              options={{
+                disableFileHeader: true,
+                overflow: "wrap",
+                theme: diffThemeName,
+                preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                themeType: resolvedTheme,
+                onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
+              }}
+              className="min-h-full"
+            />
+          </Virtualizer>
+        </EditProvider>
+      ) : null}
+    </div>
+  );
+}
