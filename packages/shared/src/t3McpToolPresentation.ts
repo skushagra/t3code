@@ -60,6 +60,8 @@ export type T3McpToolSummaryAction =
   | "space-list"
   | "space-save"
   | "space-delete"
+  | "scratchpad-read"
+  | "scratchpad-write"
   | "widget-set"
   | "widget-list"
   | "widget-delete"
@@ -458,6 +460,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_space_list: tool(["List", "Listing", "Listed", "workspaces"], "space-list"),
   t3_space_save: tool(["Save", "Saving", "Saved", "a workspace"], "space-save"),
   t3_space_delete: tool(["Delete", "Deleting", "Deleted", "a workspace"], "space-delete"),
+  t3_scratchpad_read: tool(["Read", "Reading", "Read", "the scratchpad"], "scratchpad-read"),
+  t3_scratchpad_write: tool(
+    ["Change", "Changing", "Changed", "the scratchpad"],
+    "scratchpad-write",
+  ),
   t3_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),
   t3_widget_list: tool(["List", "Listing", "Listed", "Home Screen widgets"], "widget-list"),
   t3_widget_delete: tool(

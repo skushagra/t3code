@@ -123,10 +123,74 @@ it.effect("appendAsAgent adds text at the end and keeps the previous version", (
     yield* pads.writeAsUser({ threadId, content: "start", baseRevision: EMPTY_REVISION });
     yield* pads.setSettings({ threadId, agentAccess: true });
     yield* pads.appendAsAgent({ threadId, text: " end" });
-    assert.strictEqual((yield* pads.read(threadId)).content, "start end");
+    assert.strictEqual((yield* pads.read(threadId)).content, "start\n end");
     yield* pads.restorePrevious(threadId);
     assert.strictEqual((yield* pads.read(threadId)).content, "start");
   }).pipe(provide),
+);
+
+it.effect("appendAsAgent adds no second newline, and none to an empty pad", () =>
+  Effect.gen(function* () {
+    const pads = yield* ScratchpadService;
+    yield* pads.setSettings({ threadId, agentAccess: true });
+    yield* pads.appendAsAgent({ threadId, text: "one\n" });
+    yield* pads.appendAsAgent({ threadId, text: "two" });
+    assert.strictEqual((yield* pads.read(threadId)).content, "one\ntwo");
+  }).pipe(provide),
+);
+
+it.effect("agent writes that change nothing keep the previous version and publish nothing", () =>
+  Effect.gen(function* () {
+    const pads = yield* ScratchpadService;
+    yield* pads.writeAsUser({ threadId, content: "a", baseRevision: EMPTY_REVISION });
+    const { revision } = yield* pads.writeAsUser({ threadId, content: "b", baseRevision: "stale" });
+    yield* pads.setSettings({ threadId, agentAccess: true });
+    const first = yield* Deferred.make<void>();
+    const fiber = yield* pads.subscribe(threadId).pipe(
+      Stream.tap(() => Deferred.succeed(first, undefined)),
+      Stream.take(2),
+      Stream.runCollect,
+      Effect.forkChild,
+    );
+    yield* Deferred.await(first);
+    const unchanged = { revision, replacedNewer: false };
+    assert.deepStrictEqual(
+      yield* pads.writeAsAgent({ threadId, content: "b", expectedRevision: revision }),
+      unchanged,
+    );
+    assert.deepStrictEqual(yield* pads.appendAsAgent({ threadId, text: "" }), unchanged);
+    yield* pads.setSettings({ threadId, language: "json" });
+    const states = yield* Fiber.join(fiber);
+    assert.deepStrictEqual(
+      Array.from(states, (state) => state.language),
+      ["markdown", "json"],
+    );
+    yield* pads.restorePrevious(threadId);
+    assert.strictEqual((yield* pads.read(threadId)).content, "a");
+  }).pipe(provide),
+);
+
+it.effect(
+  "an agent write followed by a stale writeAsUser keeps the agent's text as the previous version and reports replacedNewer true",
+  () =>
+    Effect.gen(function* () {
+      const pads = yield* ScratchpadService;
+      const base = yield* pads.writeAsUser({
+        threadId,
+        content: "mine",
+        baseRevision: EMPTY_REVISION,
+      });
+      yield* pads.setSettings({ threadId, agentAccess: true });
+      yield* pads.writeAsAgent({ threadId, content: "agent", expectedRevision: base.revision });
+      const result = yield* pads.writeAsUser({
+        threadId,
+        content: "mine, edited",
+        baseRevision: base.revision,
+      });
+      assert.strictEqual(result.replacedNewer, true);
+      yield* pads.restorePrevious(threadId);
+      assert.strictEqual((yield* pads.read(threadId)).content, "agent");
+    }).pipe(provide),
 );
 
 it.effect(

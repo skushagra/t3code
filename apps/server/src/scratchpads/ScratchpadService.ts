@@ -249,22 +249,27 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     next: (current: string) => Effect.Effect<string, ScratchpadError>,
   ) =>
-    mutate(
-      threadId,
-      Effect.gen(function* () {
-        const row = yield* settings(threadId);
-        if (row?.agentAccess !== 1) {
-          return yield* fail("not_shared", "This scratchpad is not shared with the agent.");
-        }
-        const current = yield* readText(threadId);
-        const content = yield* next(current);
-        yield* requireWithinCap(content);
-        yield* touchRow(threadId);
-        yield* keepPrevious(threadId, current);
-        yield* writeText(threadId, content);
-        return { revision: sha256(content), replacedNewer: false };
-      }),
-      "Could not save the scratchpad.",
+    lock.withPermit(
+      io(
+        Effect.gen(function* () {
+          const row = yield* settings(threadId);
+          if (row?.agentAccess !== 1) {
+            return yield* fail("not_shared", "This scratchpad is not shared with the agent.");
+          }
+          const current = yield* readText(threadId);
+          const content = yield* next(current);
+          const result = { revision: sha256(content), replacedNewer: false };
+          // A no-op must leave the previous version alone.
+          if (content === current) return result;
+          yield* requireWithinCap(content);
+          yield* touchRow(threadId);
+          yield* keepPrevious(threadId, current);
+          yield* writeText(threadId, content);
+          yield* PubSub.publish(changes, threadId);
+          return result;
+        }),
+        "Could not save the scratchpad.",
+      ).pipe(Effect.uninterruptible),
     );
 
   const writeAsAgent: ScratchpadService["Service"]["writeAsAgent"] = Effect.fn(
@@ -280,7 +285,11 @@ const make = Effect.gen(function* () {
   const appendAsAgent: ScratchpadService["Service"]["appendAsAgent"] = Effect.fn(
     "ScratchpadService.appendAsAgent",
   )(function* ({ threadId, text }) {
-    return yield* agentWrite(threadId, (current) => Effect.succeed(current + text));
+    return yield* agentWrite(threadId, (current) => {
+      // Keeps an appended note off the last line.
+      const separator = text === "" || current === "" || current.endsWith("\n") ? "" : "\n";
+      return Effect.succeed(current + separator + text);
+    });
   });
 
   const deleteForThreads: ScratchpadService["Service"]["deleteForThreads"] = Effect.fn(
