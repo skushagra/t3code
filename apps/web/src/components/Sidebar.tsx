@@ -81,7 +81,11 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
-import { scratchChatMoveTargets, type SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
+import {
+  filterGroupsToSpace,
+  scratchChatMoveTargets,
+  type SpaceVisibility,
+} from "@t3tools/client-runtime/state/spaces";
 
 import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -941,15 +945,8 @@ function useSidebarLookups(
       : new Set([...allServerConfigs].filter((id) => !excludedEnvironmentIds.has(id)));
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
   const allProjectGroups = useSidebarProjectGroups(excludedEnvironmentIds);
-  // Scratch chats belong to spaces one by one, so their group stays and its threads are filtered.
   const projectGroups = visibility.active
-    ? allProjectGroups.filter(
-        (group) =>
-          group.isScratch ||
-          group.memberProjectRefs.some((ref) =>
-            visibility.isProjectVisible(ref.environmentId, ref.projectId),
-          ),
-      )
+    ? filterGroupsToSpace(allProjectGroups, visibility)
     : allProjectGroups;
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const projectIconFallbacksByKey = useAtomValue(projectIconFallbacksByKeyAtom(groupingSettings));
@@ -1375,7 +1372,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? new Set(
           projectGroups.flatMap((group) =>
             group.memberProjectRefs.flatMap((ref) =>
-              group.isScratch || visibility.isProjectVisible(ref.environmentId, ref.projectId)
+              (
+                group.isScratch
+                  ? visibility.holdsScratchChats(ref.environmentId)
+                  : visibility.isProjectVisible(ref.environmentId, ref.projectId)
+              )
                 ? [`${ref.environmentId}:${ref.projectId}`]
                 : [],
             ),
@@ -1458,11 +1459,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const currentSpaceKey = visibility.projectSpaceKey(group.environmentId, group.id);
-      const otherSpaces = group.memberProjects.every((member) =>
-        operableSpaceEnvironmentIds.has(member.environmentId),
-      )
-        ? switcherSpaces.filter((space) => space.key !== currentSpaceKey)
-        : [];
+      // "No project" has no workspace; its chats move one by one.
+      const otherSpaces =
+        !group.isScratch &&
+        group.memberProjects.every((member) =>
+          operableSpaceEnvironmentIds.has(member.environmentId),
+        )
+          ? switcherSpaces.filter((space) => space.key !== currentSpaceKey)
+          : [];
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(

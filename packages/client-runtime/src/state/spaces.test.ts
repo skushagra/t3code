@@ -20,6 +20,7 @@ import {
   resolveCurrentSpace,
   scratchChatMoveTargets,
   withoutRecordedAssignments,
+  type PendingSpaceAssignments,
   type SpaceSnapshots,
   type SpaceThreadInput,
 } from "./spaces.ts";
@@ -115,6 +116,22 @@ describe("space visibility", () => {
     expect(scratchChatMoveTargets(spaces, v, thread("t", "p"))).toEqual([]);
   });
 
+  it("only a space that is the default or has a chat placed in it holds chats without a project", () => {
+    const snapshots: SpaceSnapshots = new Map([[envA, snapshot([personal, work])]]);
+    const holds = (name: string, pending?: PendingSpaceAssignments) =>
+      buildSpaceVisibility({
+        snapshots,
+        current: currentOf(snapshots, name),
+        scratchProjectKeys: new Set([`${envA}:scratch`]),
+        ...(pending === undefined ? {} : { pending }),
+      }).holdsScratchChats(envA);
+    expect(holds("personal")).toBe(true);
+    expect(holds("work")).toBe(false);
+    expect(holds("work", { projects: new Map(), threads: new Map([[`${envA}:t1`, "work"]]) })).toBe(
+      true,
+    );
+  });
+
   it("an environment without a snapshot shows everything", () => {
     const snapshots: SpaceSnapshots = new Map([[envA, snapshot([personal, work])]]);
     const v = buildSpaceVisibility({
@@ -172,7 +189,7 @@ describe("switcher spaces", () => {
 });
 
 describe("countBlockedBySpace", () => {
-  it("counts chats blocked on an approval or question per space, including subagent approvals", () => {
+  it("counts listed chats blocked on an approval or question per space, including subagent approvals", () => {
     const snapshots: SpaceSnapshots = new Map([
       [envA, snapshot([personal, work], [["p1", "space:work"]])],
     ]);
@@ -184,7 +201,15 @@ describe("countBlockedBySpace", () => {
     const t1 = { ...thread("t1", "p1"), hasPendingApprovals: true };
     const t2 = { ...thread("t2", "p1"), pendingSubagentRequest: "approval" as const };
     const t3 = { ...thread("t3", "p1"), runtime: { status: "completed" } };
-    const counts = countBlockedBySpace([t1, t2, t3] as never, v);
+    // The subagent's own row and an archived chat are not in any list.
+    const child = thread("t2-child", "p1", "t2");
+    const subagent = {
+      ...child,
+      lineage: { ...child.lineage, relationshipToParent: "subagent" },
+      hasPendingApprovals: true,
+    };
+    const archived = { ...thread("t4", "p1"), hasPendingApprovals: true, archivedAt: "2026-01-02" };
+    const counts = countBlockedBySpace([t1, t2, t3, subagent, archived] as never, v);
     expect(counts).toEqual(new Map([["work", 2]]));
   });
 });

@@ -1,4 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { isBlockedOnUser } from "@t3tools/client-runtime/state/spaces";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -8,6 +9,7 @@ import type { MessageResolver } from "../i18n/messages";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createLiveRegion } from "../hooks/useLiveRegion";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
+import { readSpaceState } from "../state/spaces";
 import { environmentThreadShells } from "../state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "../threadRoutes";
 import {
@@ -17,6 +19,7 @@ import {
   resolveBackgroundThreadRequest,
   resolveBackgroundThreadRunStatus,
 } from "./backgroundThreadAnnouncement";
+import { shouldNotifyForSpace } from "./ThreadNotificationCoordinator.logic";
 
 const backgroundThreadLiveRegion = createLiveRegion();
 const attachBackgroundThreadRegion = backgroundThreadLiveRegion.attach;
@@ -43,6 +46,7 @@ export function startBackgroundThreadAnnouncements(
   const update = () => {
     const threads = registry.get(environmentThreadShells.quietThreadShellsAtom);
     const liveEnvironmentIds = registry.get(liveShellEnvironmentIdsAtom);
+    const { visibility } = readSpaceState(registry);
     const now = new Date().toISOString();
     const snapshots: BackgroundThreadSnapshot[] = [];
     for (const thread of threads) {
@@ -56,7 +60,13 @@ export function startBackgroundThreadAnnouncements(
         runId: thread.latestRun?.runId ?? null,
         runStatus: resolveBackgroundThreadRunStatus(thread),
         activeRunId: thread.runtime?.activeRunId ?? null,
-        snoozed: effectiveSnoozed(thread, { now }),
+        quiet:
+          effectiveSnoozed(thread, { now }) ||
+          !shouldNotifyForSpace({
+            inCurrentSpace: visibility.isThreadVisible(thread),
+            inProjectScope: true,
+            blockedOnUser: isBlockedOnUser(thread),
+          }),
       });
     }
     const next = nextBackgroundThreadAnnouncement(memory, snapshots, openThreadKey, m);

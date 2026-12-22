@@ -1,4 +1,5 @@
 import {
+  isListedThreadLineage,
   spaceNameKey,
   type EnvironmentId,
   type ProjectId,
@@ -86,6 +87,8 @@ export interface SpaceVisibility {
   isThreadVisible(thread: SpaceThreadInput): boolean;
   /** The built-in "No project" project, whose chats are placed one by one. */
   isScratchProject(environmentId: EnvironmentId, projectId: ProjectId): boolean;
+  /** Whether any chat without a project in this environment can be in the current space. */
+  holdsScratchChats(environmentId: EnvironmentId): boolean;
 }
 
 interface EnvironmentLookup {
@@ -195,6 +198,17 @@ export function buildSpaceVisibility(input: {
 
   const matches = (key: string | null) => current === null || key === null || key === current.key;
 
+  const holdsScratchChats = (environmentId: EnvironmentId) => {
+    const lookup = lookups.get(environmentId);
+    if (!lookup || current === null || lookup.defaultKey === current.key) return true;
+    const placed = (entries: ReadonlyMap<string, string>, prefix = "") =>
+      [...entries].some(([key, nameKey]) => nameKey === current.key && key.startsWith(prefix));
+    return (
+      placed(lookup.threads) ||
+      (pending !== undefined && placed(pending.threads, `${environmentId}:`))
+    );
+  };
+
   return {
     active: current !== null,
     projectSpaceKey,
@@ -203,6 +217,7 @@ export function buildSpaceVisibility(input: {
       matches(projectSpaceKey(environmentId, projectId)),
     isThreadVisible: (thread) => matches(threadSpaceKey(thread)),
     isScratchProject,
+    holdsScratchChats,
   };
 }
 
@@ -293,11 +308,15 @@ export function isBlockedOnUser(thread: Parameters<typeof resolveThreadRequest>[
 }
 
 export function countBlockedBySpace(
-  threads: readonly (SpaceThreadInput & Parameters<typeof resolveThreadRequest>[0])[],
+  threads: readonly (SpaceThreadInput &
+    Pick<EnvironmentThreadShell, "archivedAt"> &
+    Parameters<typeof resolveThreadRequest>[0])[],
   visibility: SpaceVisibility,
 ): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
   for (const thread of threads) {
+    // A subagent's request already counts on its listed parent.
+    if (thread.archivedAt != null || !isListedThreadLineage(thread.lineage)) continue;
     if (!isBlockedOnUser(thread)) continue;
     const key = visibility.threadSpaceKey(thread);
     if (key === null) continue;
