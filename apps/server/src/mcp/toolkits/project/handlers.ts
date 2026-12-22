@@ -14,7 +14,7 @@ import {
   type RunId,
   type ServerProvider,
   type SpaceError,
-  type SpaceId,
+  type Space,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
@@ -408,18 +408,13 @@ const launchesThread = McpToolAccess.startsThreads(
           message:
             "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
         });
-      if (input.space !== undefined && input.scratch !== true)
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: "space applies to scratch chats; a project's chats follow its workspace.",
-        });
       // Resolved before anything is created, so a bad workspace refuses the whole launch.
       const space =
         input.space === undefined ? undefined : yield* resolveSpace(input.space, "space");
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const projectId =
         input.scratch === true
-          ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-              Effect.flatMap((folders) => folders.ensureScratchProject),
+          ? (yield* folders.ensureScratchProject.pipe(
               Effect.mapError(
                 (error) =>
                   new OrchestratorMcpFailure({
@@ -429,6 +424,14 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             )).projectId
           : yield* resolveProjectId(context, input.projectId);
+      // A launch from a scratch chat that names no project lands in the scratch project too.
+      const scratch = input.scratch === true || (yield* folders.isScratchProject(projectId));
+      if (space !== undefined && !scratch)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "space applies to chats without a project; a project's chats follow its workspace.",
+        });
       // A retry of an accepted launch replays it: it keeps the model it started
       // with and skips the checks only a new launch needs, which the project
       // may no longer pass, such as a base branch deleted since.
@@ -734,7 +737,15 @@ const launchesThread = McpToolAccess.startsThreads(
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
       // A retry places a chat only if nothing has: a user's move always leaves a row.
-      const placed = space === undefined ? undefined : yield* placeScratchChat(thread.id, space.id);
+      const placed = !scratch
+        ? undefined
+        : yield* placeScratchChat(thread.id, (membership) =>
+            space !== undefined || caller === undefined
+              ? space
+              : caller.projectId === projectId
+                ? membership.ofScratchThread(caller)
+                : membership.ofProject(caller.projectId),
+          );
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* notifyWhenLaunchEnds({
@@ -758,9 +769,10 @@ const launchesThread = McpToolAccess.startsThreads(
   "stamped",
 );
 
+/** Places a new scratch chat in `target`'s pick, or leaves it in the default when that is none. */
 const placeScratchChat = Effect.fn("McpProject.placeScratchChat")(function* (
   threadId: ThreadId,
-  spaceId: SpaceId,
+  target: (membership: ReturnType<typeof spaceMembership>) => Space | undefined,
 ) {
   const spaces = yield* SpaceService.SpaceService;
   const unplaced = (error: SpaceError) =>
@@ -769,7 +781,12 @@ const placeScratchChat = Effect.fn("McpProject.placeScratchChat")(function* (
       message: `The chat ${threadId} was started but could not be placed in the workspace: ${error.message}. Retrying with the same clientRequestId places it.`,
     });
   let snapshot = yield* spaces.snapshot().pipe(Effect.mapError(unplaced));
-  if (!snapshot.threads.some((entry) => entry.threadId === threadId)) {
+  const spaceId = target(spaceMembership(snapshot))?.id;
+  if (
+    spaceId !== undefined &&
+    spaceId !== snapshot.defaultSpaceId &&
+    !snapshot.threads.some((entry) => entry.threadId === threadId)
+  ) {
     yield* spaces.assignThreads({ spaceId, threadIds: [threadId] }).pipe(Effect.mapError(unplaced));
     snapshot = yield* spaces.snapshot().pipe(Effect.mapError(unplaced));
   }

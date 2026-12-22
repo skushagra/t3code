@@ -1237,6 +1237,39 @@ it.effect("t3_thread_launch places a scratch chat in the named workspace, once p
   ),
 );
 
+it.effect("a chat launched without a project from a scratch chat joins that chat's workspace", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const callerId = ThreadId.make("thread:notes");
+      const { projectId, built, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        isScratchProject: (id) => id === ProjectId.make("project:client-target"),
+        callerThread: {
+          ...liveThreadShell(callerId, { activeRunId: RunId.make("run:notes") }),
+          projectId: ProjectId.make("project:client-target"),
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-opus",
+          },
+        },
+      });
+      const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
+      const work = yield* spaces.create({ name: "Work" });
+      yield* spaces.assignThreads({ spaceId: work.id, threadIds: [callerId] });
+
+      // No `scratch`: the caller's own project is the scratch project.
+      const result = yield* call("t3_thread_launch", { title: "Follow-up", modelSelection });
+      const threadId = launched[0]!.threadId!;
+      expect(launched[0]?.projectId).toBe(projectId);
+      expect(result.at(-1)?.result).toMatchObject({ space: { id: work.id, name: "Work" } });
+      expect((yield* spaces.snapshot()).threads).toContainEqual({ threadId, spaceId: work.id });
+    }),
+  ),
+);
+
 it.effect("t3_thread_launch retried after a failed placement places the chat", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1289,7 +1322,8 @@ it.effect("t3_thread_launch refuses space without scratch or with an unknown wor
       });
       expect(withProject.at(-1)?.result).toMatchObject({
         code: "invalid_request",
-        message: "space applies to scratch chats; a project's chats follow its workspace.",
+        message:
+          "space applies to chats without a project; a project's chats follow its workspace.",
       });
       const unknown = yield* call("t3_thread_launch", {
         title: "Notes",

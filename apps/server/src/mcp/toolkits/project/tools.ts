@@ -195,7 +195,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     space: Schema.optional(
       Schema.String.annotate({
-        description: "With scratch: workspace id or exact name for the new chat.",
+        description:
+          "Without a project: workspace id or exact name. Default: this thread's workspace.",
       }),
     ),
     reviewPullRequest: Schema.optional(
