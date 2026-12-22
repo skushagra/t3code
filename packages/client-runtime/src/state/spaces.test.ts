@@ -329,7 +329,7 @@ describe("isShownChatHiddenIn", () => {
   const visibility = buildSpaceVisibility({
     snapshots,
     current: currentOf(snapshots, "personal"),
-    scratchProjectKeys: new Set(),
+    scratchProjectKeys: new Set([`${envA}:scratch`]),
   });
   const chat = (projectId: string) => ({
     kind: "thread" as const,
@@ -351,5 +351,8 @@ describe("isShownChatHiddenIn", () => {
     expect(isShownChatHiddenIn(visibility, "work", draft("p-personal"))).toBe(true);
     expect(isShownChatHiddenIn(visibility, "work", draft("p-work"))).toBe(false);
     expect(isShownChatHiddenIn(visibility, "brand-new", chat("p-work"))).toBe(true);
+    // A draft without a project goes to whichever space is current when it is sent.
+    expect(isShownChatHiddenIn(visibility, "work", draft("scratch"))).toBe(false);
+    expect(isShownChatHiddenIn(visibility, "work", chat("scratch"))).toBe(true);
   });
 });

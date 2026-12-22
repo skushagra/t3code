@@ -232,7 +232,8 @@ export type ShownChat =
 
 /**
  * Whether switching to `toKey` leaves `chat` in another space. Compares keys, so a space the
- * snapshot has not listed yet hides everything.
+ * snapshot has not listed yet hides everything. A draft without a project is placed only when
+ * sent, in the space current then, so it is never hidden.
  */
 export function isShownChatHiddenIn(
   visibility: SpaceVisibility,
@@ -240,6 +241,9 @@ export function isShownChatHiddenIn(
   chat: ShownChat | null,
 ): boolean {
   if (chat === null) return false;
+  if (chat.kind === "draft" && visibility.isScratchProject(chat.environmentId, chat.projectId)) {
+    return false;
+  }
   const key =
     chat.kind === "thread"
       ? visibility.threadSpaceKey(chat.thread)
