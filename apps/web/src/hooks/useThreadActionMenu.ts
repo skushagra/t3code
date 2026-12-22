@@ -63,6 +63,10 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { scratchChatMoveTargets } from "@t3tools/client-runtime/state/spaces";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { moveScratchThreadToSpace } from "../state/spaceMoves";
+import { readSpaceState } from "../state/spaces";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
@@ -147,6 +151,8 @@ export function useThreadActionMenu(input: {
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId, m);
     const groups = joinableGroups([thread]);
+    const { switcherSpaces, visibility } = readSpaceState(appAtomRegistry);
+    const moveToSpaces = scratchChatMoveTargets(switcherSpaces, visibility, thread);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
     const items = buildThreadActionMenuItems(
@@ -172,6 +178,7 @@ export function useThreadActionMenu(input: {
         snoozePresets,
         canShareWithGuest,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
+        moveToSpaces,
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
@@ -211,6 +218,13 @@ export function useThreadActionMenu(input: {
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
           failureToast(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result), m);
         }
+        return;
+      }
+      if (action.startsWith("space:")) {
+        const target = moveToSpaces
+          .find((space) => `space:${space.key}` === action)
+          ?.refs.find((ref) => ref.environmentId === thread.environmentId);
+        if (target) void moveScratchThreadToSpace(appAtomRegistry, thread, target);
         return;
       }
       if (action.startsWith("group:")) {

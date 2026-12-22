@@ -1,13 +1,17 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type ThreadId } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as SpaceService from "../../../spaces/SpaceService.ts";
+import { resolveSpace, spaceFailure } from "../../spaceReference.ts";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
-import { readCaller } from "../../threadAccess.ts";
+import { readCaller, threadNotFound, unavailable } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
@@ -20,6 +24,47 @@ const groupsHidden = Effect.map(
   (scope) => scope.threadGroups !== true,
 );
 const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
+
+/**
+ * Checks that the chat has no project and that the workspace exists, then returns the move.
+ * Scratch chats are placed by root thread, so the chat's forks and subagents move with it.
+ */
+const scratchChatMove = Effect.fn("McpOrchestrator.scratchChatMove")(function* (
+  threadId: ThreadId | undefined,
+  reference: string,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  if (!scope.capabilities.has("orchestration"))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "This credential cannot control threads.",
+    });
+  const id = threadId ?? scope.thread?.threadId;
+  if (id === undefined)
+    return yield* new OrchestratorMcpFailure({
+      code: "target_required",
+      message: "Pass threadId: this MCP client is not running inside a T3 thread.",
+    });
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const shell = yield* threads.getThreadShell(id).pipe(Effect.mapError(unavailable));
+  if (shell === null || shell.deletedAt !== null)
+    return yield* threadNotFound(threads, scope, id, `Thread ${id} was not found.`);
+  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  if (!(yield* folders.isScratchProject(shell.projectId)))
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message:
+        "This chat follows its project's workspace; move the project instead with t3_project_update space.",
+    });
+  const target = yield* resolveSpace(reference, "space");
+  const spaces = yield* SpaceService.SpaceService;
+  return {
+    threadId: id,
+    run: spaces
+      .assignThreads({ spaceId: target.id, threadIds: [shell.lineage.rootThreadId ?? shell.id] })
+      .pipe(Effect.mapError(spaceFailure), Effect.as({ id: target.id, name: target.name })),
+  };
+});
 
 const UNMATCHED_WAIT_CODES = {
   finished: "task_not_found_finished",
@@ -217,14 +262,38 @@ const handlers = {
         hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
       ),
   ),
-  t3_thread_update: McpToolAccess.writesThreads(
-    (input) => [input.threadId],
-    (input) =>
-      Effect.gen(function* () {
-        const scope = yield* McpInvocationContext.McpInvocationContext;
-        const service = yield* ThreadMetadataMcpService.ThreadMetadataMcpService;
-        return yield* service.update(scope, input);
-      }),
+  t3_thread_update: McpToolAccess.afterForwarding(
+    McpToolAccess.writesThreads(
+      (input) => [input.threadId],
+      ({ space, action, ...input }) =>
+        Effect.gen(function* () {
+          const scope = yield* McpInvocationContext.McpInvocationContext;
+          // Checked first, so a chat that cannot move is not renamed either.
+          const move =
+            space === undefined ? undefined : yield* scratchChatMove(input.threadId, space);
+          const updated =
+            action === undefined
+              ? undefined
+              : yield* (yield* ThreadMetadataMcpService.ThreadMetadataMcpService).update(scope, {
+                  ...input,
+                  action,
+                });
+          const moved = move === undefined ? undefined : yield* move.run;
+          if (updated !== undefined)
+            return moved === undefined ? updated : { ...updated, space: moved };
+          return { threadId: move!.threadId, space: moved! };
+        }),
+    ),
+    // An older peer ignores `space`, so its success would otherwise read as a move.
+    ({ space }, _environmentId, result) =>
+      space === undefined || ("space" in result && result.space !== undefined)
+        ? Effect.succeed(result)
+        : Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "That environment does not support workspaces.",
+            }),
+          ),
   ),
   t3_thread_send: McpToolAccess.afterForwarding(
     McpToolAccess.writesThreads(

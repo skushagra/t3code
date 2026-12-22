@@ -115,16 +115,19 @@ describe("buildSidebarThreadMenuItems", () => {
     ]);
   });
 
-  it("offers the other workspaces as a submenu only when asked", () => {
+  it("offers the other workspaces as a submenu only when asked, as the header menu does", () => {
     const state = { ...baseState, confirmsDelete: false, grouped: false };
+    const moveToSpaces = [{ key: "work", name: "Work" }];
     const ids = (list: ReadonlyArray<ContextMenuItem>): string[] =>
       list.flatMap((item) => [item.id, ...ids(item.children ?? [])]);
     expect(ids(buildSidebarThreadMenuItems(state))).not.toContain("move-space");
-    const items = buildSidebarThreadMenuItems({
-      ...state,
-      moveToSpaces: [{ key: "work", name: "Work" }],
-    });
-    expect(ids(items)).toContain("space:work");
-    expect(ids(items)).toContain("move-space");
+    expect(ids(buildThreadActionMenuItems(state))).not.toContain("move-space");
+    for (const items of [
+      buildSidebarThreadMenuItems({ ...state, moveToSpaces }),
+      buildThreadActionMenuItems({ ...state, moveToSpaces }),
+    ]) {
+      expect(ids(items)).toContain("space:work");
+      expect(ids(items)).toContain("move-space");
+    }
   });
 });

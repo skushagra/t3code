@@ -87,6 +87,11 @@ vi.mock("../state/threadHandoff", () => ({
   readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
+vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
+vi.mock("../state/spaces", () => ({
+  readSpaceState: () => ({ switcherSpaces: [], visibility: { isScratchProject: () => false } }),
+}));
+vi.mock("../state/spaceMoves", () => ({ moveScratchThreadToSpace: vi.fn() }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: () => async () => {

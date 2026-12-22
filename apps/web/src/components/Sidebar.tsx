@@ -81,7 +81,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
-import type { SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
+import { scratchChatMoveTargets, type SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
 
 import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -3454,17 +3454,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
         const isPinned = thread.pinnedAt != null;
-        const isScratchThread =
-          projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.isScratch === true;
-        const currentThreadSpaceKey = visibility.threadSpaceKey(thread);
-        const moveTargets =
-          isScratchThread && operableSpaceEnvironmentIds.has(thread.environmentId)
-            ? switcherSpaces.filter(
-                (space) =>
-                  space.key !== currentThreadSpaceKey &&
-                  space.refs.some((ref) => ref.environmentId === thread.environmentId),
-              )
-            : [];
+        const moveTargets = operableSpaceEnvironmentIds.has(thread.environmentId)
+          ? scratchChatMoveTargets(switcherSpaces, visibility, thread)
+          : [];
         const snoozePresets = resolveSnoozePresets(
           new Date(),
           timestampFormat,

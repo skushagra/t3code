@@ -84,6 +84,8 @@ export interface SpaceVisibility {
   threadSpaceKey(thread: SpaceThreadInput): string | null;
   isProjectVisible(environmentId: EnvironmentId, projectId: ProjectId): boolean;
   isThreadVisible(thread: SpaceThreadInput): boolean;
+  /** The built-in "No project" project, whose chats are placed one by one. */
+  isScratchProject(environmentId: EnvironmentId, projectId: ProjectId): boolean;
 }
 
 interface EnvironmentLookup {
@@ -174,10 +176,13 @@ export function buildSpaceVisibility(input: {
     );
   };
 
+  const isScratchProject = (environmentId: EnvironmentId, projectId: ProjectId) =>
+    scratchProjectKeys.has(`${environmentId}:${projectId}`);
+
   const threadSpaceKey = (thread: SpaceThreadInput) => {
     const lookup = lookups.get(thread.environmentId);
     if (!lookup) return null;
-    if (!scratchProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)) {
+    if (!isScratchProject(thread.environmentId, thread.projectId)) {
       return projectSpaceKey(thread.environmentId, thread.projectId);
     }
     const rootId = thread.lineage.rootThreadId ?? thread.id;
@@ -197,7 +202,23 @@ export function buildSpaceVisibility(input: {
     isProjectVisible: (environmentId, projectId) =>
       matches(projectSpaceKey(environmentId, projectId)),
     isThreadVisible: (thread) => matches(threadSpaceKey(thread)),
+    isScratchProject,
   };
+}
+
+/** Where a scratch chat can move: every other space its environment holds. None for a project's chat. */
+export function scratchChatMoveTargets(
+  spaces: readonly SwitcherSpace[],
+  visibility: SpaceVisibility,
+  thread: SpaceThreadInput,
+): readonly SwitcherSpace[] {
+  if (!visibility.isScratchProject(thread.environmentId, thread.projectId)) return [];
+  const currentKey = visibility.threadSpaceKey(thread);
+  return spaces.filter(
+    (space) =>
+      space.key !== currentKey &&
+      space.refs.some((ref) => ref.environmentId === thread.environmentId),
+  );
 }
 
 /** The chat in the main pane: a server thread, or a draft (judged by its project). */

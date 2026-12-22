@@ -38,6 +38,10 @@ import {
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
+  SpaceId,
+  SpaceName,
+  ThreadId,
+  ThreadMetadataMcpAction,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
   TrimmedNonEmptyString,
@@ -47,6 +51,8 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as SpaceService from "../../../spaces/SpaceService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -75,7 +81,10 @@ const threadMetadataDependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
   ThreadMetadataMcpService.ThreadMetadataMcpService,
+  ManagedProjectFolders.ManagedProjectFolders,
+  SpaceService.SpaceService,
 ];
+const ThreadSpace = Schema.Struct({ id: SpaceId, name: SpaceName });
 
 const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   description:
@@ -273,13 +282,27 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
 
 const ThreadUpdateTool = Tool.make("t3_thread_update", {
   description:
-    "Rename a thread (`action:'rename'` with `title`) or regenerate its title. Omit `threadId` for this thread. Workspace and branch cannot change here.",
+    "Rename a thread (`action:'rename'` with `title`) or regenerate its title; `space` moves a chat without a project. Omit `threadId` for this thread. Checkout and branch cannot change here.",
   // Keeps the input's action/field check, which rebuilding the struct would drop.
   parameters: ThreadMetadataMcpUpdateInput.mapFields(
-    Struct.assign({ environmentId: OrchestratorMcpEnvironmentTarget }),
+    Struct.assign({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      action: Schema.optional(ThreadMetadataMcpAction),
+      space: Schema.optional(
+        Schema.String.annotate({ description: "Workspace id or exact name." }),
+      ),
+    }),
     { unsafePreserveChecks: true },
+  ).check(
+    Schema.makeFilter((input) =>
+      input.action !== undefined || input.space !== undefined ? true : "Pass action or space.",
+    ),
   ),
-  success: ThreadMetadataMcpUpdateResult,
+  // Echoes `space`; an older linked server omits it.
+  success: Schema.Union([
+    ThreadMetadataMcpUpdateResult.mapFields(Struct.assign({ space: Schema.optional(ThreadSpace) })),
+    Schema.Struct({ threadId: ThreadId, space: ThreadSpace }),
+  ]),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: threadMetadataDependencies,

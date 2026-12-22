@@ -654,6 +654,19 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...(state.moveToSpaces && state.moveToSpaces.length > 0
+      ? [
+          {
+            id: "move-space" as const,
+            label: resolve(msg("Move to workspace")),
+            icon: "folder",
+            children: state.moveToSpaces.map((space) => ({
+              id: `space:${space.key}` as const,
+              label: space.name,
+            })),
+          },
+        ]
+      : []),
     ...(state.canContinueElsewhere
       ? [
           {

@@ -18,6 +18,7 @@ import {
   planProjectSpaceMove,
   planSpaceDelete,
   resolveCurrentSpace,
+  scratchChatMoveTargets,
   withoutRecordedAssignments,
   type SpaceSnapshots,
   type SpaceThreadInput,
@@ -107,6 +108,11 @@ describe("space visibility", () => {
     });
     expect(v.isThreadVisible(thread("child", "scratch", "root"))).toBe(true);
     expect(v.isThreadVisible(thread("other", "scratch"))).toBe(false);
+    const spaces = listSwitcherSpaces(snapshots, envA);
+    expect(scratchChatMoveTargets(spaces, v, thread("child", "scratch", "root"))).toEqual([
+      spaces[0],
+    ]);
+    expect(scratchChatMoveTargets(spaces, v, thread("t", "p"))).toEqual([]);
   });
 
   it("an environment without a snapshot shows everything", () => {
