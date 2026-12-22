@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ThreadId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import { ScratchpadError, ThreadId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -125,5 +125,43 @@ it.effect("a thread.deleted event deletes only that thread's pad, not its parent
       assert.deepStrictEqual(yield* pads.listThreadIds(), [parent]);
       assert.strictEqual((yield* pads.read(parent)).content, parent);
     }).pipe(withPruning({ threadEvents, following }));
+  }).pipe(provideStores),
+);
+
+it.effect("a failed delete does not stop later pads from being pruned", () =>
+  Effect.gen(function* () {
+    const pads = yield* ScratchpadService;
+    const stuck = ThreadId.make("stuck");
+    const gone = ThreadId.make("gone");
+    const later = ThreadId.make("later");
+    yield* addThread(later, { deleted: false });
+    // "stuck" is written first, so the startup prune reaches it before "gone".
+    for (const id of [stuck, gone, later]) yield* writePad(id);
+    const threadEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+    const following = yield* Deferred.make<void>();
+
+    yield* Effect.gen(function* () {
+      yield* Deferred.await(following);
+      for (const threadId of [stuck, later]) {
+        yield* Queue.offer(threadEvents, {
+          type: "thread.deleted",
+          threadId,
+        } as unknown as OrchestrationV2DomainEvent);
+      }
+      yield* pads.subscribe(later).pipe(
+        Stream.filter((state) => state.content === ""),
+        Stream.runHead,
+      );
+      assert.deepStrictEqual(yield* pads.listThreadIds(), [stuck]);
+    }).pipe(
+      withPruning({ threadEvents, following }),
+      Effect.provideService(ScratchpadService, {
+        ...pads,
+        deleteForThreads: (threadIds) =>
+          threadIds.includes(stuck)
+            ? Effect.fail(new ScratchpadError({ reason: "io", message: "stuck" }))
+            : pads.deleteForThreads(threadIds),
+      }),
+    );
   }).pipe(provideStores),
 );

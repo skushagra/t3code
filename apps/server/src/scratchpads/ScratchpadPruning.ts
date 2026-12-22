@@ -21,6 +21,16 @@ export const layer = Layer.effectDiscard(
     const events = yield* OrchestrationEventStore.OrchestrationEventStore;
     const sql = yield* SqlClient.SqlClient;
 
+    // One at a time and logged, so a pad that cannot be deleted blocks no other.
+    const prunePad = (threadId: ThreadId) =>
+      pads
+        .deleteForThreads([threadId])
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not prune a scratchpad", { threadId, cause }),
+          ),
+        );
+
     // Catches deletions made while the server was down.
     const pruneDead = Effect.gen(function* () {
       const threadIds = yield* pads.listThreadIds();
@@ -32,16 +42,20 @@ export const layer = Layer.effectDiscard(
           WHERE t.thread_id = value AND t.deleted_at IS NULL
         )
       `.pipe(NodeSqliteClient.readOnly);
-      yield* pads.deleteForThreads(dead.map((row) => row.id));
+      yield* Effect.forEach(dead, (row) => prunePad(row.id), { discard: true });
     });
 
     yield* forkParked(
       Effect.gen(function* () {
         // Read before pruning so a deletion committed in between is replayed, not missed.
         const afterSequence = yield* events.latestApplicationSequence;
-        yield* pruneDead;
+        yield* pruneDead.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Scratchpad startup prune failed", { cause }),
+          ),
+        );
         yield* Stream.runForEach(engine.streamReactorEvents("lifecycle", afterSequence), (event) =>
-          event.type === "thread.deleted" ? pads.deleteForThreads([event.threadId]) : Effect.void,
+          event.type === "thread.deleted" ? prunePad(event.threadId) : Effect.void,
         );
       }).pipe(
         // A leftover pad belongs to no visible chat; the next start prunes it.
