@@ -1,8 +1,9 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, SpaceId, type SpaceSnapshot } from "@t3tools/contracts";
+import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
@@ -80,6 +81,18 @@ vi.mock(import("../state/projects"), async (original) => {
     },
   };
 });
+// No `original()`: evaluating the real module reads the mocked projects atom before it exists.
+// The snapshot atom forwards lazily because `spaces` is created after the mocks.
+vi.mock(import("../state/spaces"), async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    readSpaceState: ((reg: AtomRegistry.AtomRegistry) =>
+      reg.get(
+        spaces.spaceStateAtom(JSON.stringify(useUiStateStore.getState().currentSpace)),
+      )) as never,
+    spaceSnapshotsAtom: Atom.make((get) => get(spaces.spaceSnapshotsAtom)) as never,
+  };
+});
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -122,6 +135,30 @@ const projectsAtom = Atom.make(
     scripts: [],
   })),
 );
+const { createSpaceAtoms } =
+  await vi.importActual<typeof import("../state/spaces")>("../state/spaces");
+const spaceSnapshotAtom = Atom.make<AsyncResult.AsyncResult<SpaceSnapshot, unknown>>(
+  AsyncResult.initial(),
+);
+const spaces = createSpaceAtoms({
+  catalogValueAtom: Atom.make({
+    isReady: true,
+    entries: new Map([["one", { enabled: true }]]),
+  } as unknown as EnvironmentCatalogState),
+  spacesAtom: () => spaceSnapshotAtom,
+  primaryEnvironmentIdAtom: Atom.make<EnvironmentId | null>(EnvironmentId.make("one")),
+  projectsAtom: Atom.make([]),
+  threadShellsAtom: Atom.make([]),
+});
+const personalRef = { environmentId: EnvironmentId.make("one"), spaceId: SpaceId.make("personal") };
+const workRef = { environmentId: EnvironmentId.make("one"), spaceId: SpaceId.make("work") };
+const spaceRow = (spaceId: SpaceId, name: string, sortKey: number) => ({
+  id: spaceId,
+  name,
+  sortKey,
+  createdAt: "2026-12-22T00:00:00.000Z",
+  updatedAt: "2026-12-22T00:00:00.000Z",
+});
 state.shells = { set: (id, value) => registry.set(shellAtom(id), value) };
 
 class TestNotification extends EventTarget {
@@ -231,8 +268,8 @@ function setup() {
   state.inApp = false;
   state.onlyWhenNeeded = false;
   state.settingsListeners.clear();
-  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
-  stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [], currentSpace: null });
+  stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [], currentSpace: null }));
   registry.set(environmentIdsAtom, ["one", "two"]);
   registry.set(noRequestsAtom, new Map());
   state.shells.set("one", shell());
@@ -267,6 +304,21 @@ function setup() {
     openThread: (environmentId: string, threadId: string) => {
       route.params = { environmentId, threadId };
       for (const listener of routeListeners) listener();
+    },
+    // Personal is first, so it owns everything except the project assigned to Work.
+    seedSpaces: (current: typeof personalRef) => {
+      testRegistry.set(
+        spaceSnapshotAtom,
+        AsyncResult.success<SpaceSnapshot>({
+          spaces: [
+            spaceRow(personalRef.spaceId, "Personal", 0),
+            spaceRow(workRef.spaceId, "Work", 1),
+          ],
+          projects: [{ projectId: "project" as never, spaceId: workRef.spaceId }],
+          threads: [],
+        }),
+      );
+      useUiStateStore.setState({ currentSpace: current });
     },
     changeSettings: () => {
       for (const listener of state.settingsListeners) listener();
@@ -552,4 +604,45 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   );
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+});
+
+const completedShell = shell({
+  latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+});
+
+it("a completion in another workspace stays silent while an approval there notifies", async () => {
+  await using app = setup();
+  app.seedSpaces(personalRef);
+  app.setEnvironmentIds(["one"]);
+  app.start();
+
+  state.shells.set("one", completedShell);
+  expect(TestNotification.sent).toHaveLength(0);
+  expect(state.badge).not.toHaveBeenCalledWith(1);
+
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+});
+
+it("closes other-workspace completions on a switch but keeps approvals", async () => {
+  await using app = setup();
+  app.seedSpaces(workRef);
+  app.setEnvironmentIds(["one"]);
+  state.shells.set("one", shell({ id: "done" }, { id: "asking" }));
+  app.start();
+  const done = {
+    id: "done",
+    latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+  };
+  state.shells.set("one", shell(done, { id: "asking", hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(state.badge).toHaveBeenLastCalledWith(2);
+
+  useUiStateStore.setState({ currentSpace: personalRef });
+  const [completion, approval] = TestNotification.sent;
+  expect(completion!.close).toHaveBeenCalled();
+  expect(approval!.close).not.toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(1);
 });

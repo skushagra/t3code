@@ -4,6 +4,7 @@ import {
   createThreadNotificationGate,
   isSnoozedForNotification,
   RELEASED_COMPLETION_GRACE_MS,
+  shouldNotifyForSpace,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
 
@@ -164,5 +165,13 @@ describe("isSnoozedForNotification", () => {
     ["before the snooze, processed after the wake", thread, snoozedAt - 1, later, false],
   ])("a completion %s is suppressed: %s", (_name, shell, completedAt, now, expected) => {
     expect(isSnoozedForNotification(shell, completedAt, now)).toBe(expected);
+  });
+});
+
+describe("shouldNotifyForSpace", () => {
+  it("notifies in the current workspace and for blocked threads elsewhere", () => {
+    expect(shouldNotifyForSpace({ inCurrentSpace: true, blockedOnUser: false })).toBe(true);
+    expect(shouldNotifyForSpace({ inCurrentSpace: false, blockedOnUser: true })).toBe(true);
+    expect(shouldNotifyForSpace({ inCurrentSpace: false, blockedOnUser: false })).toBe(false);
   });
 });

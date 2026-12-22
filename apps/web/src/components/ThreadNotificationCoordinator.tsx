@@ -6,6 +6,7 @@ import {
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
+import { isBlockedOnUser } from "@t3tools/client-runtime/state/spaces";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -42,6 +43,7 @@ import {
 import {
   createThreadNotificationGate,
   isSnoozedForNotification,
+  shouldNotifyForSpace,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
@@ -55,6 +57,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { readSpaceState, spaceSnapshotsAtom } from "../state/spaces";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -94,6 +97,12 @@ export function startThreadNotifications(
   let scopedProjectKeys: ReadonlySet<string> | null = null;
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
+
+  const notifiesForSpace = (thread: EnvironmentThreadShell) =>
+    shouldNotifyForSpace({
+      inCurrentSpace: readSpaceState(registry).visibility.isThreadVisible(thread),
+      blockedOnUser: isBlockedOnUser(thread),
+    });
 
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
@@ -159,7 +168,9 @@ export function startThreadNotifications(
       return (
         hidden.has(key) ||
         (live !== null && !live.has(key)) ||
-        (scopedProjectKeys !== null && (!state || !inProjectScope(ref.environmentId, state.thread)))
+        (scopedProjectKeys !== null &&
+          (!state || !inProjectScope(ref.environmentId, state.thread))) ||
+        (state !== undefined && !notifiesForSpace(state.thread))
       );
     };
     closeToasts(shouldClose);
@@ -186,6 +197,7 @@ export function startThreadNotifications(
     const { thread, status } = state;
     if (
       !inProjectScope(environmentId, thread) ||
+      !notifiesForSpace(thread) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
         .has(threadKey({ environmentId, threadId: thread.id }))
@@ -531,6 +543,12 @@ export function startThreadNotifications(
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
     if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();
   });
+  const unsubscribeSpaces = [
+    registry.subscribe(spaceSnapshotsAtom, closeHiddenPending),
+    useUiStateStore.subscribe((state, previous) => {
+      if (state.currentSpace !== previous.currentSpace) closeHiddenPending();
+    }),
+  ];
   const unsubscribeProjects = [
     registry.subscribe(environmentProjects.projectsAtom, syncProjectScope),
     registry.subscribe(primaryEnvironmentIdAtom, syncProjectScope),
@@ -560,6 +578,7 @@ export function startThreadNotifications(
     unsubscribeSettings();
     unsubscribeProjectScope();
     for (const unsubscribe of unsubscribeProjects) unsubscribe();
+    for (const unsubscribe of unsubscribeSpaces) unsubscribe();
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     unsubscribeRoute();

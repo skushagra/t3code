@@ -18,6 +18,14 @@ export interface ThreadNotificationObservation {
   readonly backgroundWake: boolean;
 }
 
+/** Only the current workspace notifies, except a thread blocked on the user, which notifies from any. */
+export function shouldNotifyForSpace(input: {
+  readonly inCurrentSpace: boolean;
+  readonly blockedOnUser: boolean;
+}): boolean {
+  return input.inCurrentSpace || input.blockedOnUser;
+}
+
 /** Matches the push relay's completion confirmation: a final wake can start right after a progress wake. */
 export const RELEASED_COMPLETION_GRACE_MS = 5_000;
 
