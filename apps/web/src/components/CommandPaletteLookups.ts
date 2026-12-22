@@ -3,8 +3,10 @@ import {
   type ClientSettings,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ProjectId,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
+import type { SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 
@@ -118,14 +120,38 @@ export const selectCommandPaletteClientSettings = (settings: ClientSettings) => 
   sidebarThreadSortOrder: settings.sidebarThreadSortOrder,
 });
 
-export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<EnvironmentId, string>) {
+/**
+ * A group spans environments, so any visible member keeps it. Scratch groups carry no space of
+ * their own; their threads are filtered individually.
+ */
+export function filterGroupsToSpace<
+  T extends {
+    readonly isScratch?: boolean;
+    readonly memberProjectRefs: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+    }>;
+  },
+>(groups: ReadonlyArray<T>, visibility: SpaceVisibility): T[] {
+  return groups.filter(
+    (group) =>
+      group.isScratch === true ||
+      group.memberProjectRefs.some((ref) =>
+        visibility.isProjectVisible(ref.environmentId, ref.projectId),
+      ),
+  );
+}
+
+/** Every project group, whatever its workspace. */
+export function useAllSortedProjectGroups(
+  environmentLabelById: ReadonlyMap<EnvironmentId, string>,
+) {
   const resolve = useMessages();
   const projects = useProjects();
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const ranks = useProjectSortRanks(clientSettings.sidebarProjectSortOrder, "all");
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const { visibility } = useSpaceState();
   const projectGroupingSettings = {
     sidebarProjectGroupingMode: clientSettings.sidebarProjectGroupingMode,
     sidebarProjectGroupingOverrides: clientSettings.sidebarProjectGroupingOverrides,
@@ -148,14 +174,10 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
     },
     resolve,
   );
-  // A group spans environments, so any visible member keeps it. Scratch groups carry no space of
-  // their own; their threads are filtered individually.
-  const spaceGroups = unsortedProjectGroups.filter(
-    (group) =>
-      group.isScratch ||
-      group.memberProjectRefs.some((ref) =>
-        visibility.isProjectVisible(ref.environmentId, ref.projectId),
-      ),
-  );
-  return sortLogicalProjectsByRanks(spaceGroups, ranks);
+  return sortLogicalProjectsByRanks(unsortedProjectGroups, ranks);
+}
+
+export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<EnvironmentId, string>) {
+  const { visibility } = useSpaceState();
+  return filterGroupsToSpace(useAllSortedProjectGroups(environmentLabelById), visibility);
 }

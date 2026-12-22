@@ -26,6 +26,7 @@ import {
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+import { filterGroupsToSpace } from "../components/CommandPaletteLookups";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   buildSidebarProjectSnapshots,
@@ -108,16 +109,19 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
   const readProjectGroups = (excludedEnvironmentIds: ReadonlySet<EnvironmentId>) =>
-    buildSidebarProjectSnapshots(
-      {
-        projects: readProjects(),
-        excludedEnvironmentIds,
-        groupScratchProjects: true,
-        settings: selectProjectGroupingSettings(getClientSettings()),
-        primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
-        resolveEnvironmentLabel: () => null,
-      },
-      m,
+    filterGroupsToSpace(
+      buildSidebarProjectSnapshots(
+        {
+          projects: readProjects(),
+          excludedEnvironmentIds,
+          groupScratchProjects: true,
+          settings: selectProjectGroupingSettings(getClientSettings()),
+          primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
+          resolveEnvironmentLabel: () => null,
+        },
+        m,
+      ),
+      readSpaceState(appAtomRegistry).visibility,
     );
   const canOperatePreview = (environmentId: EnvironmentId) =>
     readEnvironmentScope(environmentId, AuthPreviewOperateScope);

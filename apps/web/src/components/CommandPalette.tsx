@@ -261,7 +261,8 @@ import {
   selectCommandPaletteClientSettings,
   useEnvironmentLookups,
   useProjectLookups,
-  useSortedProjectGroups,
+  useAllSortedProjectGroups,
+  filterGroupsToSpace,
 } from "./CommandPaletteLookups";
 import {
   buildNewThreadInProjectItems,
@@ -778,8 +779,9 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectLookingUp, setIsRemoteProjectLookingUp] = useState(false);
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
-  const projectGroups = useSortedProjectGroups(environmentLabelById);
-  const { switcherSpaces, current: currentSpace } = useSpaceState();
+  const allProjectGroups = useAllSortedProjectGroups(environmentLabelById);
+  const { switcherSpaces, current: currentSpace, visibility } = useSpaceState();
+  const projectGroups = filterGroupsToSpace(allProjectGroups, visibility);
   const operableSpaceEnvironmentIds = useOperableSpaceEnvironmentIds();
   const contextualProjectRef = resolveThreadActionProjectRef({
     activeDraftThread,
@@ -2259,7 +2261,7 @@ function OpenCommandPaletteDialog(props: {
   // Every group, so an archived project's thread still opens its own settings.
   const currentProjectGroup =
     (contextualProjectRef
-      ? projectGroups.find((group) =>
+      ? allProjectGroups.find((group) =>
           group.memberProjectRefs.some(
             (ref) =>
               ref.environmentId === contextualProjectRef.environmentId &&
