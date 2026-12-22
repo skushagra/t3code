@@ -736,7 +736,8 @@ const launchesThread = McpToolAccess.startsThreads(
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
-      // A retry places a chat only if nothing has: a user's move always leaves a row.
+      // A retry places a chat only if it has no row. A move into the default leaves none, so a
+      // retry with the same clientRequestId re-places the chat, undoing that move (accepted).
       const placed = !scratch
         ? undefined
         : yield* placeScratchChat(thread.id, (membership) =>
