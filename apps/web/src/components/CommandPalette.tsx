@@ -139,7 +139,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
 import { assignNewProjectToCurrentSpace, moveProjectGroupToSpace } from "../state/spaceMoves";
 import { filterGroupsToSpace } from "@t3tools/client-runtime/state/spaces";
-import { switchToSpaceKey, useOperableSpaceEnvironmentIds, useSpaceState } from "../state/spaces";
+import { switchToSpaceKey } from "../state/spaceSwitch";
+import { useOperableSpaceEnvironmentIds, useSpaceState } from "../state/spaces";
 import { openSpaceManageDialog } from "./spaces/spaceManageDialogStore";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
@@ -1686,7 +1687,7 @@ function OpenCommandPaletteDialog(props: {
             searchTerms: [...spaceSearchTerms, space.name],
             title: space.name,
             icon: <LayersIcon className={ITEM_ICON_CLASS} />,
-            run: async () => switchToSpaceKey(appAtomRegistry, space.key),
+            run: async () => switchToSpaceKey(appAtomRegistry, router, space.key),
           })),
         },
       ],

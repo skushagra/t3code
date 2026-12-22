@@ -36,6 +36,11 @@ interface SpaceState {
   readonly current: SwitcherSpace | null;
   readonly visibility: SpaceVisibility;
   readonly blockedByKey: ReadonlyMap<string, number>;
+  /**
+   * False while the stored current space's environment is still loading its spaces. A failed or
+   * unsupported subscription counts as settled, so an older server never blocks.
+   */
+  readonly spacesSettled: boolean;
 }
 
 type PendingKind = "project" | "thread";
@@ -114,7 +119,9 @@ export function createSpaceAtoms(input: {
         scratchProjectKeys: get(scratchProjectKeysAtom),
         pending: get(pendingSpaceAssignmentsAtom),
       });
-      return { switcherSpaces, current, visibility };
+      const spacesSettled =
+        stored === null || !AsyncResult.isInitial(get(input.spacesAtom(stored.environmentId)));
+      return { switcherSpaces, current, visibility, spacesSettled };
     }).pipe(Atom.withLabel(`web-space-visibility:${storedKey}`));
   });
 
@@ -237,14 +244,4 @@ export function useOperableSpaceEnvironmentIds(): ReadonlySet<EnvironmentId> {
   const environmentIds = spaceEnvironmentIds(switcherSpaces);
   const permitted = useAtomValue(spaceOperatePermissionsAtom(environmentIdsKey(environmentIds)));
   return new Set(environmentIds.filter((_, index) => permitted[index] === true));
-}
-
-/** No-op when `key` is unknown or already current. */
-export function switchToSpaceKey(registry: AtomRegistry.AtomRegistry, key: string): void {
-  const { switcherSpaces, current } = readSpaceState(registry);
-  const target = switcherSpaces.find((space) => space.key === key);
-  // Refs list the primary environment first.
-  const ref = target?.refs[0];
-  if (!target || !ref || target.key === current?.key) return;
-  useUiStateStore.getState().switchSpace(ref, current?.key ?? null, target.key);
 }

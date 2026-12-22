@@ -202,6 +202,29 @@ export function buildSpaceVisibility(input: {
     isThreadVisible: (thread) => matches(threadSpaceKey(thread)),
   };
 }
+/** The chat in the main pane: a server thread, or a draft (judged by its project). */
+export type ShownChat =
+  | { readonly kind: "thread"; readonly thread: SpaceThreadInput }
+  | {
+      readonly kind: "project";
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+    };
+
+/** Whether switching to `toKey` leaves `chat` in another space. Compares keys, so a space the snapshot has not listed yet hides everything. */
+export function isShownChatHiddenIn(
+  visibility: SpaceVisibility,
+  toKey: string,
+  chat: ShownChat | null,
+): boolean {
+  if (chat === null) return false;
+  const key =
+    chat.kind === "thread"
+      ? visibility.threadSpaceKey(chat.thread)
+      : visibility.projectSpaceKey(chat.environmentId, chat.projectId);
+  return key !== null && key !== toKey;
+}
+
 /**
  * A group spans environments, so any visible member keeps it. Scratch groups carry no space of
  * their own; their threads are filtered individually.

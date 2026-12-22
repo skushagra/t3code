@@ -100,4 +100,15 @@ describe("createSpaceAtoms", () => {
     const gone = { environmentId: LOCAL, spaceId: SpaceId.make("deleted") };
     expect(registry.get(spaces.spaceStateAtom(JSON.stringify(gone))).current?.key).toBe("personal");
   });
+
+  it("spaces are unsettled only while the stored space's environment is still loading", () => {
+    const { spaces, registry } = setup();
+    const stored = (environmentId: EnvironmentId) =>
+      JSON.stringify({ environmentId, spaceId: WORK });
+    const settled = (key: string) => registry.get(spaces.spaceStateAtom(key)).spacesSettled;
+    expect(settled(stored(LOCAL))).toBe(true);
+    expect(settled(JSON.stringify(null))).toBe(true);
+    // REMOTE has no snapshot yet: its spacesLive atom is still initial.
+    expect(settled(stored(REMOTE))).toBe(false);
+  });
 });

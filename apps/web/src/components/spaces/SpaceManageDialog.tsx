@@ -11,11 +11,14 @@ import {
   type SwitcherSpace,
 } from "@t3tools/client-runtime/state/spaces";
 import { SPACE_NAME_MAX_LENGTH } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, PencilIcon, Trash2Icon, XIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useState } from "react";
 
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
+import { switchSpace } from "../../state/spaceSwitch";
 import { useOperableSpaceEnvironmentIds, useSpaceState } from "../../state/spaces";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useUiStateStore } from "../../uiStateStore";
@@ -60,6 +63,7 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
   const gt = useGT();
   const m = useMessages();
   const deleteTargetId = useId();
+  const router = useRouter();
   const { switcherSpaces, current } = useSpaceState();
   const operable = useOperableSpaceEnvironmentIds();
   const create = useAtomCommand(serverEnvironment.createSpace, { label: "space create" });
@@ -109,13 +113,13 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
     if (created?._tag !== "Success" || environmentId === undefined) return;
     setNewName("");
     if (mode === "create") {
-      useUiStateStore
-        .getState()
-        .switchSpace(
-          { environmentId, spaceId: created.value.id },
-          current?.key ?? null,
-          spaceNameKey(created.value.name),
-        );
+      switchSpace(
+        appAtomRegistry,
+        router,
+        { environmentId, spaceId: created.value.id },
+        current?.key ?? null,
+        spaceNameKey(created.value.name),
+      );
       closeSpaceManageDialog();
     }
   };
@@ -161,7 +165,7 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
     // Switch first: once the snapshot drops the current space, the sidebar would fall back to
     // the first one until the switch.
     const switched = space.key === current?.key && deletes.length > 0;
-    if (switched) uiState.switchSpace(targetRef, space.key, target.key);
+    if (switched) switchSpace(appAtomRegistry, router, targetRef, space.key, target.key);
     const results = await settle(
       gt`Could not delete workspace`,
       deletes.map(({ environmentId, spaceId, moveToSpaceId }) =>
@@ -176,7 +180,7 @@ function SpaceManageDialogContent({ mode }: { mode: SpaceManageDialogMode }) {
       });
     }
     if (switched && previousRef && results.every((result) => result._tag === "Failure")) {
-      uiState.switchSpace(previousRef, target.key, space.key);
+      switchSpace(appAtomRegistry, router, previousRef, target.key, space.key);
     }
     if (results.every((result) => result._tag === "Success")) {
       setEdit(null);

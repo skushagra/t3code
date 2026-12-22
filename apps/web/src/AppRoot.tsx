@@ -28,7 +28,7 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
     const stop = [
       installChatRouteCommands(router, m),
       installCommandPaletteCommands(router, { messages: m }),
-      installSpaceCommands(appAtomRegistry),
+      installSpaceCommands(appAtomRegistry, router),
       startBackgroundThreadAnnouncements(appAtomRegistry, router, m),
       startHostFreezeToasts(m),
       startLegacyThreadMigrationToast(m),

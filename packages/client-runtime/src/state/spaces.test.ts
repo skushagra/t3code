@@ -13,6 +13,7 @@ import {
   countBlockedBySpace,
   cycleSpaceKey,
   filterGroupsToSpace,
+  isShownChatHiddenIn,
   listSwitcherSpaces,
   planProjectSpaceMove,
   planSpaceDelete,
@@ -297,5 +298,37 @@ describe("cycleSpaceKey", () => {
   it("has nowhere to go with one or no space", () => {
     expect(cycleSpaceKey(["a"], "a", 1)).toBeNull();
     expect(cycleSpaceKey([], null, 1)).toBeNull();
+  });
+});
+
+describe("isShownChatHiddenIn", () => {
+  const snapshots: SpaceSnapshots = new Map([
+    [envA, snapshot([personal, work], [["p-work", "space:work"]], [])],
+  ]);
+  const visibility = buildSpaceVisibility({
+    snapshots,
+    current: currentOf(snapshots, "personal"),
+    scratchProjectKeys: new Set(),
+  });
+  const chat = (projectId: string) => ({
+    kind: "thread" as const,
+    thread: thread("t1", projectId),
+  });
+
+  it("is hidden only when the chat belongs to another space", () => {
+    expect(isShownChatHiddenIn(visibility, "work", chat("p-personal"))).toBe(true);
+    expect(isShownChatHiddenIn(visibility, "work", chat("p-work"))).toBe(false);
+    expect(isShownChatHiddenIn(visibility, "work", null)).toBe(false);
+  });
+
+  it("judges a draft by its project, and a space not yet listed hides every chat", () => {
+    const draft = (projectId: string) => ({
+      kind: "project" as const,
+      environmentId: envA,
+      projectId: ProjectId.make(projectId),
+    });
+    expect(isShownChatHiddenIn(visibility, "work", draft("p-personal"))).toBe(true);
+    expect(isShownChatHiddenIn(visibility, "work", draft("p-work"))).toBe(false);
+    expect(isShownChatHiddenIn(visibility, "brand-new", chat("p-work"))).toBe(true);
   });
 });

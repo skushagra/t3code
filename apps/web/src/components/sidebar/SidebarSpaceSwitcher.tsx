@@ -1,12 +1,10 @@
+import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, PlusIcon, Settings2Icon } from "lucide-react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import {
-  switchToSpaceKey,
-  useOperableSpaceEnvironmentIds,
-  useSpaceState,
-} from "../../state/spaces";
+import { switchToSpaceKey } from "../../state/spaceSwitch";
+import { useOperableSpaceEnvironmentIds, useSpaceState } from "../../state/spaces";
 import { textDirection } from "~/textDirection";
 import { openSpaceManageDialog } from "../spaces/spaceManageDialogStore";
 import { Button } from "../ui/button";
@@ -42,6 +40,7 @@ export function SidebarSpaceSwitcherProbe({ names }: { names: readonly string[] 
 
 export function SidebarSpaceSwitcher({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
+  const router = useRouter();
   const { switcherSpaces, current, blockedByKey } = useSpaceState();
   const canOperate = useOperableSpaceEnvironmentIds().size > 0;
   if (current === null) return null;
@@ -78,7 +77,7 @@ export function SidebarSpaceSwitcher({ onBackdrop }: { onBackdrop: boolean }) {
       <MenuPopup align="start" aria-label={gt`Workspaces`}>
         <MenuRadioGroup
           value={current.key}
-          onValueChange={(key) => switchToSpaceKey(appAtomRegistry, String(key))}
+          onValueChange={(key) => switchToSpaceKey(appAtomRegistry, router, String(key))}
         >
           {switcherSpaces.map((space) => {
             const blocked = space.key === current.key ? 0 : (blockedByKey.get(space.key) ?? 0);

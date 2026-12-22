@@ -32,7 +32,10 @@ export function pickHomeProject(input: {
     readonly connection: { readonly phase: string };
   } | null;
   visibility?: SpaceVisibility;
+  /** False while the stored workspace is still loading; picking now could choose another one. */
+  spacesSettled?: boolean;
 }): EnvironmentProject | null {
+  if (input.spacesSettled === false) return null;
   const projects = input.visibility
     ? preferVisibleProjects(input.projects, input.visibility)
     : input.projects;
@@ -58,12 +61,14 @@ export function isHomeDraftOpen(router: AnyRouter): boolean {
   const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
   if (target?.kind !== "draft") return false;
   const primaryId = readPrimaryEnvironmentId();
+  const { visibility, spacesSettled } = readSpaceState(appAtomRegistry);
   const project = pickHomeProject({
     projects: readProjects(),
     threads: readVisibleThreadShells(),
     connectedEnvironmentIds: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom),
     primary: primaryId === null ? null : readEnvironment(primaryId),
-    visibility: readSpaceState(appAtomRegistry).visibility,
+    visibility,
+    spacesSettled,
   });
   if (project === null) return false;
   const { getComposerDraft, getDraftSessionByLogicalProjectKey } = useComposerDraftStore.getState();

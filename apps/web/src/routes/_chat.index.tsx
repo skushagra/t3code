@@ -46,7 +46,7 @@ function ChatIndexRouteView() {
 
 function IndexDraftLanding() {
   const projects = useProjects();
-  const { visibility } = useSpaceState();
+  const { visibility, spacesSettled } = useSpaceState();
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const primary = usePrimaryEnvironment();
@@ -77,6 +77,7 @@ function IndexDraftLanding() {
     connectedEnvironmentIds: connected,
     primary,
     visibility,
+    spacesSettled,
   });
   const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
   const attempt = startState.retryRequest;
@@ -115,8 +116,8 @@ function IndexDraftLanding() {
       />
     ) : null;
   }
-  // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  // A pending environment or unloaded workspaces cannot prove the workspace is empty.
+  return bootstrapped && spacesSettled ? <NoProjectsHero /> : null;
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
