@@ -133,6 +133,9 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as SpaceService from "../spaces/SpaceService.ts";
+import { threadsInSpace } from "./toolkits/space/handlers.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -1615,6 +1618,9 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const spaceServices = yield* Effect.context<
+    SpaceService.SpaceService | ManagedProjectFolders.ManagedProjectFolders
+  >();
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -4048,7 +4054,15 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(listFailure));
       const nowMs = yield* Clock.currentTimeMillis;
       const titleContains = input.titleContains?.normalize("NFC").toLocaleLowerCase();
+      const spaceFilter =
+        input.space === undefined
+          ? undefined
+          : yield* threadsInSpace(input.space, projectThreads).pipe(
+              Effect.provideContext(spaceServices),
+            );
+      const space = spaceFilter?.space;
       const candidates = projectThreads
+        .filter((thread) => spaceFilter === undefined || spaceFilter.includes(thread))
         .filter(
           (thread) =>
             input.settled === undefined || threadSettlement(thread).settled === input.settled,
@@ -4114,6 +4128,7 @@ const make = Effect.gen(function* () {
       return {
         projectId,
         currentThreadId,
+        ...(space === undefined ? {} : { space: { id: space.id, name: space.name } }),
         threads: rows.slice(0, kept),
         nextCursor: resumeAt < total ? resumeAt : null,
         total,
@@ -4542,6 +4557,8 @@ export const layer: Layer.Layer<
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2
   | ScheduledTaskService.ScheduledTaskService
   | ProjectService.ProjectService
+  | SpaceService.SpaceService
+  | ManagedProjectFolders.ManagedProjectFolders
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation

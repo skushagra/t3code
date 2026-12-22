@@ -191,10 +191,18 @@ const handlers = {
         return yield* service.listThreads(scope, input);
       }),
     ),
-    (_input, _environmentId, listed) =>
-      Effect.map(groupsHidden, (hidden) =>
-        hidden ? { ...listed, threads: listed.threads.map(withoutGroup) } : listed,
-      ),
+    ({ space }, _environmentId, listed) =>
+      // An older peer ignores `space` and lists everything, which would read as a filtered list.
+      space !== undefined && listed.space === undefined
+        ? Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "That environment does not support workspaces.",
+            }),
+          )
+        : Effect.map(groupsHidden, (hidden) =>
+            hidden ? { ...listed, threads: listed.threads.map(withoutGroup) } : listed,
+          ),
   ),
   t3_thread_read: McpToolAccess.afterForwarding(
     McpToolAccess.readsHistory((input) =>

@@ -18,6 +18,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
@@ -31,6 +32,8 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
 import * as SpaceService from "../../../spaces/SpaceService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -61,6 +64,8 @@ const clientLaunchHarness = (input: {
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
+  /** Stands in for a linked environment: what it answers to a forwarded call. */
+  readonly peerResult?: (params: Record<string, unknown>) => unknown;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
 }) => {
@@ -275,6 +280,23 @@ const clientLaunchHarness = (input: {
       ]),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+    input.peerResult === undefined
+      ? Layer.empty
+      : PeerForwarding.layer.pipe(
+          Layer.provide(
+            Layer.succeed(
+              PeerMcpClient.PeerMcpClient,
+              PeerMcpClient.PeerMcpClient.of({
+                call: (peerCall) =>
+                  // oxlint-disable-next-line t3code/no-inline-schema-compile -- each tool call carries its own response schema
+                  Schema.decodeUnknownEffect(peerCall.success)(
+                    input.peerResult!(peerCall.arguments),
+                  ).pipe(Effect.orDie),
+              }),
+            ),
+          ),
+          Layer.provide(layerSupport),
+        ),
   );
 
   return Effect.gen(function* () {
@@ -1153,6 +1175,116 @@ it.effect("t3_project_update will not place the scratch project in a workspace",
       const refused = yield* call("t3_project_update", { projectId, space: "Work" });
       expect(refused.at(-1)?.result).toMatchObject({ code: "invalid_request" });
       expect((yield* spaces.snapshot()).projects).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("t3_thread_launch places a scratch chat in the named workspace, once per launch", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { built, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
+      const work = yield* spaces.create({ name: "Work" });
+      const personal = (yield* spaces.snapshot()).spaces[0]!;
+      const launch = (space: string, clientRequestId: string) =>
+        call("t3_thread_launch", {
+          title: "Notes",
+          scratch: true,
+          space,
+          clientRequestId,
+          modelSelection,
+        });
+
+      const first = yield* launch("work", "notes-1");
+      const threadId = launched[0]!.threadId!;
+      expect(first.at(-1)?.result).toMatchObject({
+        threadId,
+        space: { id: work.id, name: "Work" },
+      });
+      expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: work.id }]);
+
+      // A retry replays the launch; where the user has since moved the chat stays.
+      yield* spaces.assignThreads({ spaceId: personal.id, threadIds: [threadId] });
+      yield* launch("work", "notes-1");
+      expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: personal.id }]);
+    }),
+  ),
+);
+
+it.effect("t3_thread_launch refuses space without scratch or with an unknown workspace", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, built, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
+      yield* spaces.create({ name: "Work" });
+      const withProject = yield* call("t3_thread_launch", {
+        title: "Fix",
+        projectId,
+        space: "Work",
+      });
+      expect(withProject.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: "space applies to scratch chats; a project's chats follow its workspace.",
+      });
+      const unknown = yield* call("t3_thread_launch", {
+        title: "Notes",
+        scratch: true,
+        space: "Nowhere",
+      });
+      expect(unknown.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+      expect(launched).toHaveLength(0);
+    }),
+  ),
+);
+
+it.effect("t3_thread_launch refuses space from a linked environment that does not report it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const peerSaw: Array<unknown> = [];
+      let peerReportsSpace = false;
+      const { modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        peerResult: (params) => {
+          peerSaw.push(params);
+          return {
+            threadId: "thread:remote",
+            projectId: "project:remote",
+            modelSelection: { instanceId: "claudeAgent", model: "claude-opus" },
+            runId: null,
+            status: null,
+            ...(peerReportsSpace ? { space: { id: "space:remote", name: "Work" } } : {}),
+          };
+        },
+      });
+      const launch = (extra: { readonly space?: string }) =>
+        call("t3_thread_launch", {
+          environmentId: EnvironmentId.make("environment-peer"),
+          title: "Notes",
+          scratch: true,
+          modelSelection,
+          ...extra,
+        });
+
+      const silent = yield* launch({ space: "Work" });
+      expect(silent.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: "That environment does not support workspaces.",
+      });
+      const plain = yield* launch({});
+      expect(plain.at(-1)?.result).toMatchObject({ threadId: "thread:remote" });
+      peerReportsSpace = true;
+      const honoured = yield* launch({ space: "Work" });
+      expect(honoured.at(-1)?.result).toMatchObject({ space: { name: "Work" } });
+      expect(peerSaw).toHaveLength(3);
     }),
   ),
 );

@@ -3,6 +3,7 @@ import {
   SpaceId,
   SpaceName,
   type ProjectId,
+  type ThreadId,
   type SpaceError,
   type SpaceSnapshot,
 } from "@t3tools/contracts";
@@ -25,7 +26,7 @@ export const spaceFailure = (error: SpaceError) =>
 const decodeSpaceName = Schema.decodeUnknownOption(SpaceName);
 
 /** A workspace id or exact name. The service does not length-check what it matches against. */
-export const validSpaceReference = Effect.fn("McpSpace.validSpaceReference")(function* (
+const validSpaceReference = Effect.fn("McpSpace.validSpaceReference")(function* (
   value: string,
   field: string,
 ) {
@@ -55,6 +56,41 @@ export const spaceOfProject = (snapshot: SpaceSnapshot, projectId: ProjectId) =>
   const assigned = snapshot.projects.find((entry) => entry.projectId === projectId)?.spaceId;
   return snapshot.spaces.find((space) => space.id === assigned) ?? snapshot.spaces[0];
 };
+
+/**
+ * The workspace `reference` names, and whether a chat is in it. A scratch chat goes by its root thread's
+ * assignment, any other by its project's; either with no valid assignment is in the first.
+ */
+export const threadsInSpace = Effect.fn("McpSpace.threadsInSpace")(function* (
+  reference: string,
+  threads: ReadonlyArray<{
+    readonly id: ThreadId;
+    readonly projectId: ProjectId;
+    readonly lineage: { readonly rootThreadId?: ThreadId | null | undefined };
+  }>,
+) {
+  const target = yield* resolveSpace(reference, "space");
+  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const snapshot = yield* (yield* SpaceService.SpaceService)
+    .snapshot()
+    .pipe(Effect.mapError(spaceFailure));
+  const scratchProjects = new Set(
+    yield* Effect.filter([...new Set(threads.map((thread) => thread.projectId))], (projectId) =>
+      folders.isScratchProject(projectId),
+    ),
+  );
+  const assigned = new Map(snapshot.threads.map((entry) => [entry.threadId, entry.spaceId]));
+  const includes = (thread: (typeof threads)[number]) => {
+    if (!scratchProjects.has(thread.projectId))
+      return spaceOfProject(snapshot, thread.projectId)?.id === target.id;
+    const spaceId = assigned.get(thread.lineage.rootThreadId ?? thread.id);
+    return (
+      (snapshot.spaces.find((space) => space.id === spaceId) ?? snapshot.spaces[0])?.id ===
+      target.id
+    );
+  };
+  return { space: target, includes };
+});
 
 export const layer = McpToolAccess.toLayer(SpaceToolkit, {
   t3_space_list: McpToolAccess.reads(() =>

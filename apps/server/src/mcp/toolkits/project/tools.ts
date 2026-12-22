@@ -191,6 +191,11 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
           "No project: a new Scratch folder. Not with `projectId` or `workspaceStrategy`.",
       }),
     ),
+    space: Schema.optional(
+      Schema.String.annotate({
+        description: "With scratch: workspace id or exact name for the new chat.",
+      }),
+    ),
     reviewPullRequest: Schema.optional(
       Schema.String.annotate({
         description: "Dedicated review thread's PR URL; it settles on merge.",
@@ -237,6 +242,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    // Echoes `space`; an older linked server omits it.
+    space: Schema.optional(Schema.Struct({ id: SpaceId, name: SpaceName })),
   }),
   dependencies: [
     ...shared.dependencies,

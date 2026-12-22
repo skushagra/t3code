@@ -17,6 +17,7 @@ import {
   RuntimeRequestId,
   ScheduledTaskId,
   SecretRef,
+  SpaceId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
@@ -34,6 +35,7 @@ import {
   ThreadPullRequestKey,
   ThreadPullRequestLinkSource,
 } from "./threadPullRequest.ts";
+import { SpaceName } from "./space.ts";
 import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
@@ -416,6 +418,9 @@ export const OrchestratorMcpThreadListInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   projectId: OrchestratorMcpProjectTarget,
   allProjects: Schema.optional(Schema.Boolean),
+  space: Schema.optional(
+    Schema.String.annotate({ description: "Only chats in this workspace (id or exact name)." }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
   statuses: Schema.optional(
     Schema.Array(OrchestratorMcpThreadStatus).check(Schema.isMaxLength(10)),
@@ -503,6 +508,8 @@ export const OrchestratorMcpThreadListResult = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
   currentThreadId: Schema.NullOr(ThreadId),
   threads: Schema.Array(OrchestratorMcpThreadListItem),
+  /** Echoes the `space` filter, which an older linked server ignores. */
+  space: Schema.optional(Schema.Struct({ id: SpaceId, name: SpaceName })),
   nextCursor: Schema.NullOr(NonNegativeInt),
   total: NonNegativeInt,
 });

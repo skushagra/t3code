@@ -93,6 +93,8 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as SpaceService from "../spaces/SpaceService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -4750,6 +4752,67 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       );
       assert.deepStrictEqual(shellRequests, [[ThreadId.make("thread:a-snoozed")]]);
     }).pipe(Effect.provide(service)),
+  );
+
+  it.effect(
+    "thread list filtered by workspace returns only that workspace's chats, including scratch chats",
+    () => {
+      // The scratch project's id is only known once it exists.
+      let scratchProjectId = "";
+      const chats = () => {
+        const scratchChat = (id: string) => shell(id, scratchProjectId, false);
+        return [
+          shell("thread:p1", "project:p1", false),
+          shell("thread:p2", "project:p2", false),
+          scratchChat("thread:s1"),
+          scratchChat("thread:s2"),
+          {
+            ...scratchChat("thread:s1-child"),
+            lineage: {
+              rootThreadId: ThreadId.make("thread:s1"),
+              parentThreadId: ThreadId.make("thread:s1"),
+              relationshipToParent: "fork" as const,
+            },
+          },
+        ];
+      };
+      const scoped = layerOrchestratorMcp({
+        wrapThreads: (real) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...real,
+            listProjectThreads: () => Effect.sync(chats),
+            getShellSnapshot: (options) =>
+              Effect.sync(() =>
+                makeShellSnapshot(
+                  chats().filter((thread) => options?.threadIds?.includes(thread.id) ?? true),
+                ),
+              ),
+          }),
+      });
+      return Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const spaces = yield* SpaceService.SpaceService;
+        scratchProjectId = (yield* (yield* ManagedProjectFolders.ManagedProjectFolders)
+          .ensureScratchProject).projectId;
+        const work = yield* spaces.create({ name: "Work" });
+        const personal = (yield* spaces.snapshot()).spaces[0]!;
+        yield* spaces.assignProjects({
+          spaceId: work.id,
+          projectIds: [ProjectId.make("project:p1")],
+        });
+        yield* spaces.assignThreads({ spaceId: work.id, threadIds: [ThreadId.make("thread:s1")] });
+        const ids = (space: string) =>
+          mcp
+            .listThreads(client, { allProjects: true, space })
+            .pipe(Effect.map((listed) => listed.threads.map((thread) => thread.threadId)));
+        assert.deepStrictEqual(yield* ids("Work"), ["thread:p1", "thread:s1", "thread:s1-child"]);
+        assert.deepStrictEqual(yield* ids(personal.id), ["thread:p2", "thread:s2"]);
+        const refused = yield* mcp
+          .listThreads(client, { allProjects: true, space: "Nowhere" })
+          .pipe(Effect.flip);
+        assert.strictEqual(refused.code, "invalid_request");
+      }).pipe(Effect.provide(scoped));
+    },
   );
 
   it.effect("keeps a page within the result budget and resumes at the thread left out", () => {
