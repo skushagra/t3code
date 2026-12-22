@@ -53,12 +53,12 @@ function setup() {
     write,
     restore,
     /** Renders the pad of `threadId` as the right panel would. */
-    panel: (threadId = threadA) => (
+    panel: (threadId = threadA, canWrite = true) => (
       <RegistryContext.Provider value={registry}>
-        <Pad threadId={threadId} source={source} />
+        <Pad threadId={threadId} source={source} canWrite={canWrite} />
       </RegistryContext.Provider>
     ),
-    emit: (threadId: ThreadId, content: string, revision: string) =>
+    emit: (threadId: ThreadId, content: string, revision: string, hasPrevious = false) =>
       act(() =>
         registry.set(
           pads(threadId),
@@ -69,7 +69,7 @@ function setup() {
             language: "markdown",
             agentAccess: false,
             savePath: null,
-            hasPrevious: false,
+            hasPrevious,
           }),
         ),
       ),
@@ -80,9 +80,12 @@ function setup() {
   };
 }
 
-function Pad({ threadId, source }: { threadId: ThreadId; source: ScratchpadSource }) {
-  const pad = useScratchpadController({ environmentId, threadId }, source);
-  return <ScratchpadView pad={pad} canWrite chatKey={`${environmentId}:${threadId}`} />;
+function Pad(props: { threadId: ThreadId; source: ScratchpadSource; canWrite: boolean }) {
+  const { threadId } = props;
+  const pad = useScratchpadController({ environmentId, threadId }, props.source);
+  return (
+    <ScratchpadView pad={pad} canWrite={props.canWrite} chatKey={`${environmentId}:${threadId}`} />
+  );
 }
 
 function editor() {
@@ -153,6 +156,8 @@ describe("ScratchpadPanel", () => {
 
   it("switching threadId with a pending edit saves it to the old thread, not the new one", async () => {
     using test = setup();
+    test.write.mockReturnValue(Effect.never);
+    const storedCopy = (threadId: ThreadId) => JSON.parse(localStorage.getItem(copyKey(threadId))!);
     await using screen = await render(test.panel());
     await test.emit(threadA, "alpha", "rev-a");
     await showsText("alpha");
@@ -160,10 +165,14 @@ describe("ScratchpadPanel", () => {
     using _timers = fakeTimers();
 
     await userEvent.keyboard("x");
+    await userEvent.keyboard("y");
+    // Copies are stored at most every 250 ms; the switch stores the held-back one at once.
+    expect(storedCopy(threadA)).toEqual({ text: "alphax", baseRevision: "rev-a" });
     await screen.rerender(test.panel(threadB));
+    expect(storedCopy(threadA)).toEqual({ text: "alphaxy", baseRevision: "rev-a" });
     await test.emit(threadB, "beta", "rev-b");
 
-    expect(test.write).toHaveBeenCalledExactlyOnceWith(sent(threadA, "alphax", "rev-a"));
+    expect(test.write).toHaveBeenCalledExactlyOnceWith(sent(threadA, "alphaxy", "rev-a"));
     await vi.advanceTimersByTimeAsync(5_000);
     expect(test.write).toHaveBeenCalledOnce();
     await showsText("beta");
@@ -192,15 +201,45 @@ describe("ScratchpadPanel", () => {
     const copy = JSON.stringify({ text: tooLarge, baseRevision: "rev-0" });
     localStorage.setItem(copyKey(threadA), copy);
     await using screen = await render(test.panel());
-    await test.emit(threadA, "small", "rev-1");
+    await test.emit(threadA, "small", "rev-1", true);
 
     await expect
       .element(screen.getByText("Too large to keep (1 MB max). Trim it or Save as a file."))
       .toBeVisible();
+    // Either would replace text the server never got.
+    await expect.element(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Restore previous version" }))
+      .toBeDisabled();
     using _timers = fakeTimers();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(test.write).not.toHaveBeenCalled();
     expect(localStorage.getItem(copyKey(threadA))).toBe(copy);
+  });
+
+  it("losing write access mid-edit loses no text, before or after the save", async () => {
+    using test = setup();
+    await using screen = await render(test.panel());
+    await test.emit(threadA, "hello", "rev-1");
+    await showsText("hello");
+    await focusEnd();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("x");
+    await screen.rerender(test.panel(threadA, false));
+    await screen.rerender(test.panel(threadA, true));
+    await userEvent.keyboard("y");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(test.write).toHaveBeenLastCalledWith(sent(threadA, "helloxy", "rev-1"));
+
+    await screen.rerender(test.panel(threadA, false));
+    await expect.poll(() => editor()?.getAttribute("contenteditable")).not.toBe("true");
+    await showsText("helloxy");
+    await screen.rerender(test.panel(threadA, true));
+    await focusEnd();
+    await userEvent.keyboard("z");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(test.write).toHaveBeenLastCalledWith(sent(threadA, "helloxyz", "rev-saved"));
   });
 
   it("a replacedNewer result shows 'Your edits replaced newer changes.' and Restore calls restorePrevious", async () => {

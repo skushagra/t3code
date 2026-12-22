@@ -89,7 +89,14 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
     setShown(padFile(chatKey, pad.text, lang));
   }
   const { ready: highlighted, onPostRender } = useEditableAfterHighlight(shown);
+  // Losing write access mid-edit keeps the editor open until the edits are saved.
+  const editing = highlighted && (canWrite || pad.saveState !== "saved");
+  // A read-only editor shows `shown`, which typing never updates; it must not start from stale
+  // text when it opens again.
+  if (!editing && shown.contents !== pad.text) setShown(padFile(chatKey, pad.text, lang));
   const locked = !pad.ready || !canWrite;
+  // Clear and Restore would drop edits the server does not have.
+  const replaceable = !locked && pad.saveState !== "too_large" && pad.saveState !== "unsaved";
   const languages = SCRATCHPAD_LANGUAGES.map((entry) => ({
     value: entry.id,
     label: m(entry.label),
@@ -135,11 +142,16 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
           </span>
         ) : null}
         {pad.hasPrevious ? (
-          <Button size="xs" variant="ghost" disabled={locked} onClick={pad.restorePrevious}>
+          <Button size="xs" variant="ghost" disabled={!replaceable} onClick={pad.restorePrevious}>
             <T>Restore previous version</T>
           </Button>
         ) : null}
-        <Button size="xs" variant="ghost" disabled={locked || pad.text === ""} onClick={pad.clear}>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={!replaceable || pad.text === ""}
+          onClick={pad.clear}
+        >
           <T context="verb, empties the scratchpad">Clear</T>
         </Button>
         <Button
@@ -157,7 +169,12 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
             <span className="min-w-0 flex-1">
               <T>Your edits replaced newer changes.</T>
             </span>
-            <Button size="xs" variant="outline" disabled={!canWrite} onClick={pad.restorePrevious}>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!replaceable}
+              onClick={pad.restorePrevious}
+            >
               <T context="verb, brings back the text a save replaced">Restore</T>
             </Button>
             <Button
@@ -184,7 +201,7 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
           >
             <File
               file={shown}
-              edit={highlighted && canWrite}
+              edit={editing}
               onEditChange={({ file }) => {
                 setHeld(file.contents);
                 pad.onTextChange(file.contents);

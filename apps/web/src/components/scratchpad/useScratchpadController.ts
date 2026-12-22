@@ -34,11 +34,13 @@ import { toastManager } from "../ui/toast";
 import {
   clearScratchpadLocalCopy,
   readScratchpadLocalCopy,
+  type ScratchpadLocalCopy,
   writeScratchpadLocalCopy,
 } from "./scratchpadLocalCopy";
 
 const SAVE_DELAY_MS = 500;
 const RETRY_DELAY_MS = 3_000;
+const COPY_DELAY_MS = 250;
 
 export type ScratchpadSaveState = "saved" | "saving" | "unsaved" | "too_large";
 
@@ -130,6 +132,8 @@ class ScratchpadSession {
   private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<void> | null = null;
+  private copyTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingCopy: ScratchpadLocalCopy | null = null;
   /** Counts pad emissions, so a save can tell what arrived while it was out. */
   private arrivals = 0;
   private mounted = false;
@@ -194,7 +198,7 @@ class ScratchpadSession {
     const current = this.state.local;
     if (current === null || text === current.text) return;
     const local = editLocal(current, text);
-    writeScratchpadLocalCopy(this.target, { text, baseRevision: local.baseRevision });
+    this.keepCopy({ text, baseRevision: local.baseRevision });
     this.update({ local, tooLarge: overCap(text) });
     this.schedule(SAVE_DELAY_MS);
   };
@@ -246,10 +250,31 @@ class ScratchpadSession {
     }, delay);
   }
 
+  /** Stores the copy and sends the save now: on pagehide, unmount, a chat switch, Clear, Restore. */
   private flush() {
+    this.writeCopy();
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.send(true);
+  }
+
+  /** At most one storage write per 250 ms: a near-1 MB copy is too slow to store per keystroke. */
+  private keepCopy(copy: ScratchpadLocalCopy) {
+    this.pendingCopy = copy;
+    if (this.copyTimer === null) this.writeCopy();
+  }
+
+  /** Writes the pending copy now and holds the next one back for 250 ms. */
+  private writeCopy() {
+    const copy = this.pendingCopy;
+    if (copy === null) return;
+    this.pendingCopy = null;
+    writeScratchpadLocalCopy(this.target, copy);
+    if (this.copyTimer !== null) clearTimeout(this.copyTimer);
+    this.copyTimer = setTimeout(() => {
+      this.copyTimer = null;
+      this.writeCopy();
+    }, COPY_DELAY_MS);
   }
 
   /** One save at a time; edits made while one is out go once it settles. */
@@ -298,9 +323,7 @@ class ScratchpadSession {
       local = reconcileRemote(local, remote, this.threadKey);
     }
     if (!local.dirty) this.clearCopy(sentText);
-    else if (this.mounted) {
-      writeScratchpadLocalCopy(this.target, { text: local.text, baseRevision: local.baseRevision });
-    }
+    else if (this.mounted) this.keepCopy({ text: local.text, baseRevision: local.baseRevision });
     this.update({
       local,
       tooLarge: overCap(local.text),
@@ -313,19 +336,22 @@ class ScratchpadSession {
 
   /** Leaves a newer copy alone: another window or a remount may have stored it meanwhile. */
   private clearCopy(savedText: string) {
+    // A write still pending holds this session's newest text, which the stored copy must match.
+    this.writeCopy();
     if (readScratchpadLocalCopy(this.target)?.text === savedText) {
       clearScratchpadLocalCopy(this.target);
     }
   }
 
-  /** Saves pending edits first, so the server keeps them as the previous version. */
+  /**
+   * Saves pending edits first, so the server keeps them as the previous version. The pad is then
+   * clean, so the command's own emission shows its result.
+   */
   private async replace(command: ScratchpadThreadCommand, label: string): Promise<boolean> {
     this.flush();
     while (this.inFlight !== null) await this.inFlight;
-    const before = this.state.local;
-    // Edits that cannot be saved would be lost, unless they are over the cap and never could be.
-    if (before === null || (before.dirty && !this.state.tooLarge)) return false;
-    const sentAt = this.arrivals;
+    // Edits the server does not have, failing or over the cap, would be replaced and kept nowhere.
+    if (this.state.local?.dirty !== false) return false;
     const { environmentId, threadId } = this.target;
     const result = await runAtomCommand(
       this.registry,
@@ -337,15 +363,6 @@ class ScratchpadSession {
       void reportFailure(result);
       return false;
     }
-    // Typing since then stands; text adopted since then is already the new text.
-    if (this.state.local !== before) return true;
-    let local: ScratchpadLocal = { ...before, dirty: false };
-    const remote = this.state.remote;
-    if (remote !== null && this.arrivals > sentAt) {
-      local = reconcileRemote(local, remote, this.threadKey);
-    }
-    this.clearCopy(before.text);
-    this.update({ local, tooLarge: overCap(local.text), failed: false });
     return true;
   }
 
