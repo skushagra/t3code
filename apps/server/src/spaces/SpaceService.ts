@@ -24,6 +24,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import { findSpace, nameKey } from "./spaceMembership.ts";
 
 const DEFAULT_SPACE_NAME = "Personal";
 
@@ -32,8 +33,6 @@ const decodeProjects = Schema.decodeUnknownEffect(Schema.Array(SpaceProjectAssig
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(SpaceThreadAssignment));
 
 const isSpaceError = Schema.is(SpaceError);
-
-const nameKey = (name: string) => name.trim().toLowerCase();
 
 const fail = (reason: SpaceError["reason"], message: string, cause?: unknown) =>
   new SpaceError({ reason, message, ...(cause === undefined ? {} : { cause }) });
@@ -252,11 +251,7 @@ const make = Effect.gen(function* () {
 
   const resolve: SpaceService["Service"]["resolve"] = Effect.fn("SpaceService.resolve")(
     function* (idOrName) {
-      const { spaces } = yield* snapshot();
-      const key = nameKey(idOrName);
-      const match =
-        spaces.find((space) => space.id === idOrName) ??
-        spaces.find((space) => nameKey(space.name) === key);
+      const match = findSpace(yield* snapshot(), idOrName);
       if (match === undefined) {
         return yield* fail("not_found", `No workspace matches "${idOrName}".`);
       }

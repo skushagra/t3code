@@ -135,7 +135,8 @@ import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingEr
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SpaceService from "../spaces/SpaceService.ts";
-import { threadsInSpace } from "./toolkits/space/handlers.ts";
+import { findSpace, threadsInSpace } from "../spaces/spaceMembership.ts";
+import { spaceFailure, validSpaceReference } from "./spaceReference.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -1618,9 +1619,8 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
-  const spaceServices = yield* Effect.context<
-    SpaceService.SpaceService | ManagedProjectFolders.ManagedProjectFolders
-  >();
+  const spaces = yield* SpaceService.SpaceService;
+  const projectFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -4013,18 +4013,31 @@ const make = Effect.gen(function* () {
     ),
     listThreads: Effect.fn("OrchestratorMcpService.listThreads")(function* (scope, input) {
       const { parent } = yield* loadCaller(scope, []);
-      const projectId = input.allProjects
+      // A project belongs to exactly one workspace, so `space` alone spans every project.
+      const allProjects =
+        input.allProjects === true || (input.space !== undefined && input.projectId === undefined);
+      const projectId = allProjects
         ? null
         : yield* resolveProjectTarget(
             parent,
             input.projectId,
             "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a T3 thread.",
           );
-      if (!input.allProjects && input.projectId !== undefined) {
+      if (!allProjects && input.projectId !== undefined) {
         yield* requireProject(input.projectId);
       }
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
+      const spaceSnapshot =
+        input.space === undefined
+          ? undefined
+          : yield* spaces.snapshot().pipe(Effect.mapError(spaceFailure));
+      const space =
+        input.space === undefined || spaceSnapshot === undefined
+          ? undefined
+          : findSpace(spaceSnapshot, yield* validSpaceReference(input.space, "space"));
+      if (input.space !== undefined && space === undefined)
+        return yield* failure("invalid_request", `No workspace matches "${input.space}".`);
       const archived = input.archived === true;
       // An empty list is no filter: clients that fill every optional field send `[]`.
       const statuses =
@@ -4054,15 +4067,14 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(listFailure));
       const nowMs = yield* Clock.currentTimeMillis;
       const titleContains = input.titleContains?.normalize("NFC").toLocaleLowerCase();
-      const spaceFilter =
-        input.space === undefined
+      const inSpace =
+        spaceSnapshot === undefined || space === undefined
           ? undefined
-          : yield* threadsInSpace(input.space, projectThreads).pipe(
-              Effect.provideContext(spaceServices),
+          : yield* threadsInSpace(spaceSnapshot, space, projectThreads).pipe(
+              Effect.provideService(ManagedProjectFolders.ManagedProjectFolders, projectFolders),
             );
-      const space = spaceFilter?.space;
       const candidates = projectThreads
-        .filter((thread) => spaceFilter === undefined || spaceFilter.includes(thread))
+        .filter((thread) => inSpace === undefined || inSpace(thread))
         .filter(
           (thread) =>
             input.settled === undefined || threadSettlement(thread).settled === input.settled,

@@ -1,96 +1,13 @@
-import {
-  OrchestratorMcpFailure,
-  SpaceId,
-  SpaceName,
-  type ProjectId,
-  type ThreadId,
-  type SpaceError,
-  type SpaceSnapshot,
-} from "@t3tools/contracts";
+import { OrchestratorMcpFailure, SpaceId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as SpaceService from "../../../spaces/SpaceService.ts";
+import { spaceOfProject } from "../../../spaces/spaceMembership.ts";
+import { spaceFailure, validSpaceReference } from "../../spaceReference.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { SpaceToolkit } from "./tools.ts";
-
-export const spaceFailure = (error: SpaceError) =>
-  new OrchestratorMcpFailure({
-    code: error.reason === "storage" ? "orchestration_error" : "invalid_request",
-    message: error.message,
-  });
-
-const decodeSpaceName = Schema.decodeUnknownOption(SpaceName);
-
-/** A workspace id or exact name. The service does not length-check what it matches against. */
-const validSpaceReference = Effect.fn("McpSpace.validSpaceReference")(function* (
-  value: string,
-  field: string,
-) {
-  const reference = decodeSpaceName(value);
-  if (Option.isNone(reference)) {
-    return yield* new OrchestratorMcpFailure({
-      code: "invalid_request",
-      message: `\`${field}\` must be a workspace id or name of 1 to 64 characters.`,
-    });
-  }
-  return reference.value;
-});
-
-export const resolveSpace = Effect.fn("McpSpace.resolveSpace")(function* (
-  value: string,
-  field: string,
-) {
-  const reference = yield* validSpaceReference(value, field);
-  const spaces = yield* SpaceService.SpaceService;
-  return yield* spaces
-    .resolve(reference)
-    .pipe(Effect.catchTags({ SpaceError: (error) => Effect.fail(spaceFailure(error)) }));
-});
-
-/** A project with no assignment, or one pointing at a deleted workspace, is in the first. */
-export const spaceOfProject = (snapshot: SpaceSnapshot, projectId: ProjectId) => {
-  const assigned = snapshot.projects.find((entry) => entry.projectId === projectId)?.spaceId;
-  return snapshot.spaces.find((space) => space.id === assigned) ?? snapshot.spaces[0];
-};
-
-/**
- * The workspace `reference` names, and whether a chat is in it. A scratch chat goes by its root thread's
- * assignment, any other by its project's; either with no valid assignment is in the first.
- */
-export const threadsInSpace = Effect.fn("McpSpace.threadsInSpace")(function* (
-  reference: string,
-  threads: ReadonlyArray<{
-    readonly id: ThreadId;
-    readonly projectId: ProjectId;
-    readonly lineage: { readonly rootThreadId?: ThreadId | null | undefined };
-  }>,
-) {
-  const target = yield* resolveSpace(reference, "space");
-  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
-  const snapshot = yield* (yield* SpaceService.SpaceService)
-    .snapshot()
-    .pipe(Effect.mapError(spaceFailure));
-  const scratchProjects = new Set(
-    yield* Effect.filter([...new Set(threads.map((thread) => thread.projectId))], (projectId) =>
-      folders.isScratchProject(projectId),
-    ),
-  );
-  const assigned = new Map(snapshot.threads.map((entry) => [entry.threadId, entry.spaceId]));
-  const includes = (thread: (typeof threads)[number]) => {
-    if (!scratchProjects.has(thread.projectId))
-      return spaceOfProject(snapshot, thread.projectId)?.id === target.id;
-    const spaceId = assigned.get(thread.lineage.rootThreadId ?? thread.id);
-    return (
-      (snapshot.spaces.find((space) => space.id === spaceId) ?? snapshot.spaces[0])?.id ===
-      target.id
-    );
-  };
-  return { space: target, includes };
-});
 
 export const layer = McpToolAccess.toLayer(SpaceToolkit, {
   t3_space_list: McpToolAccess.reads(() =>

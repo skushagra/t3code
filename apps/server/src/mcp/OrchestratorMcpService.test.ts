@@ -4801,9 +4801,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
           projectIds: [ProjectId.make("project:p1")],
         });
         yield* spaces.assignThreads({ spaceId: work.id, threadIds: [ThreadId.make("thread:s1")] });
+        // `space` alone spans every project; this client has no thread to default a project.
         const ids = (space: string) =>
           mcp
-            .listThreads(client, { allProjects: true, space })
+            .listThreads(client, { space })
             .pipe(Effect.map((listed) => listed.threads.map((thread) => thread.threadId)));
         assert.deepStrictEqual(yield* ids("Work"), ["thread:p1", "thread:s1", "thread:s1-child"]);
         assert.deepStrictEqual(yield* ids(personal.id), ["thread:p2", "thread:s2"]);

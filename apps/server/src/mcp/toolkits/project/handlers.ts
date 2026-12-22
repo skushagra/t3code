@@ -13,6 +13,8 @@ import {
   type Project as ProjectRecord,
   type RunId,
   type ServerProvider,
+  type SpaceError,
+  type SpaceId,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
@@ -66,7 +68,8 @@ import {
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
-import { resolveSpace, spaceFailure, spaceOfProject } from "../space/handlers.ts";
+import { spaceOfProject, spaceOfScratchThread } from "../../../spaces/spaceMembership.ts";
+import { resolveSpace, spaceFailure, spaceFailureCode } from "../../spaceReference.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -727,18 +730,8 @@ const launchesThread = McpToolAccess.startsThreads(
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
-      if (space !== undefined && !replaying && !result.resumed)
-        yield* (yield* SpaceService.SpaceService)
-          .assignThreads({ spaceId: space.id, threadIds: [thread.id] })
-          .pipe(
-            Effect.mapError(
-              (error) =>
-                new OrchestratorMcpFailure({
-                  code: spaceFailure(error).code,
-                  message: `The chat ${thread.id} was started but could not be placed in the workspace: ${error.message}`,
-                }),
-            ),
-          );
+      // A retry places a chat only if nothing has: a user's move always leaves a row.
+      const placed = space === undefined ? undefined : yield* placeScratchChat(thread.id, space.id);
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* notifyWhenLaunchEnds({
@@ -755,66 +748,83 @@ const launchesThread = McpToolAccess.startsThreads(
         modelSelection: thread.modelSelection,
         runId: run?.id ?? null,
         status: run?.status ?? null,
-        ...(space === undefined ? {} : { space: { id: space.id, name: space.name } }),
+        ...(placed === undefined ? {} : { space: { id: placed.id, name: placed.name } }),
       };
     }),
   // The launched thread carries the caller's link, if it has one.
   "stamped",
 );
 
+const placeScratchChat = Effect.fn("McpProject.placeScratchChat")(function* (
+  threadId: ThreadId,
+  spaceId: SpaceId,
+) {
+  const spaces = yield* SpaceService.SpaceService;
+  const unplaced = (error: SpaceError) =>
+    new OrchestratorMcpFailure({
+      code: spaceFailureCode(error),
+      message: `The chat ${threadId} was started but could not be placed in the workspace: ${error.message}. Retrying with the same clientRequestId places it.`,
+    });
+  let snapshot = yield* spaces.snapshot().pipe(Effect.mapError(unplaced));
+  if (!snapshot.threads.some((entry) => entry.threadId === threadId)) {
+    yield* spaces.assignThreads({ spaceId, threadIds: [threadId] }).pipe(Effect.mapError(unplaced));
+    snapshot = yield* spaces.snapshot().pipe(Effect.mapError(unplaced));
+  }
+  return spaceOfScratchThread(snapshot, { id: threadId, lineage: {} });
+});
+
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_thread_launch: McpToolAccess.afterForwarding(
     launchesThread,
     (input, environmentId, launched) =>
-      // An older peer ignores `space`, so its success would otherwise read as a placement.
-      input.space !== undefined && launched.space === undefined
-        ? Effect.fail(
+      Effect.gen(function* () {
+        const { scope, threads, caller } = yield* loadCaller();
+        const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+        if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
+          yield* notifyWhenLaunchEnds(
+            {
+              callerId: caller.id,
+              threadId: launched.threadId,
+              projectId: launched.projectId,
+              runId: launched.runId,
+              link: launched.link,
+            },
+            environmentId,
+          );
+        // A task or a workflow step there belongs to its run here, not to a group.
+        if (
+          caller === undefined ||
+          Option.isNone(forwarding) ||
+          input.delegatedFrom !== undefined ||
+          input.workflowRun !== undefined
+        )
+          return launched;
+        // The machine there refuses while its Thread groups is off, and an older one has no such tool.
+        yield* SpawnGroup.groupSpawnedThread(
+          scope,
+          threads,
+          caller.id,
+          (group) =>
+            forwarding.value.call(scope, ThreadToolkit.tools.t3_thread_group, environmentId, {
+              threadId: launched.threadId,
+              action: "group",
+              group,
+            }),
+          `${environmentId}:${launched.threadId}`,
+        );
+        return launched;
+      }).pipe(
+        Effect.orElseSucceed(() => launched),
+        // An older peer ignores `space` and has already started the chat, so say where it is.
+        Effect.filterOrFail(
+          (started) => input.space === undefined || started.space !== undefined,
+          (started) =>
             new OrchestratorMcpFailure({
               code: "invalid_request",
-              message: "That environment does not support workspaces.",
+              message: `That environment does not support workspaces; chat ${started.threadId} was started there without one${started.link === undefined ? "" : ` (${started.link})`}.`,
             }),
-          )
-        : Effect.gen(function* () {
-            const { scope, threads, caller } = yield* loadCaller();
-            const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-            if (
-              input.notifyOnCompletion === true &&
-              caller !== undefined &&
-              launched.runId !== null
-            )
-              yield* notifyWhenLaunchEnds(
-                {
-                  callerId: caller.id,
-                  threadId: launched.threadId,
-                  projectId: launched.projectId,
-                  runId: launched.runId,
-                  link: launched.link,
-                },
-                environmentId,
-              );
-            // A task or a workflow step there belongs to its run here, not to a group.
-            if (
-              caller === undefined ||
-              Option.isNone(forwarding) ||
-              input.delegatedFrom !== undefined ||
-              input.workflowRun !== undefined
-            )
-              return launched;
-            // The machine there refuses while its Thread groups is off, and an older one has no such tool.
-            yield* SpawnGroup.groupSpawnedThread(
-              scope,
-              threads,
-              caller.id,
-              (group) =>
-                forwarding.value.call(scope, ThreadToolkit.tools.t3_thread_group, environmentId, {
-                  threadId: launched.threadId,
-                  action: "group",
-                  group,
-                }),
-              `${environmentId}:${launched.threadId}`,
-            );
-            return launched;
-          }).pipe(Effect.orElseSucceed(() => launched)),
+        ),
+      ),
   ),
   t3_thread_import: McpToolAccess.startsThreads(
     (input) => input,

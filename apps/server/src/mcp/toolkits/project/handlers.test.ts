@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   EventId,
   ProjectId,
+  SpaceError,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
@@ -65,6 +66,8 @@ const clientLaunchHarness = (input: {
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   /** Stands in for a linked environment: what it answers to a forwarded call. */
+  /** Thread placements that fail before one is allowed to succeed. */
+  readonly failPlacements?: { remaining: number };
   readonly peerResult?: (params: Record<string, unknown>) => unknown;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
@@ -231,6 +234,21 @@ const clientLaunchHarness = (input: {
     ),
   ).pipe(Layer.provide(layerSupport));
 
+  const layerWrappedSpaces = Layer.effect(
+    SpaceService.SpaceService,
+    Effect.map(SpaceService.SpaceService, (real) =>
+      SpaceService.SpaceService.of({
+        ...real,
+        assignThreads: (assignment) =>
+          input.failPlacements !== undefined && input.failPlacements.remaining-- > 0
+            ? Effect.fail(
+                new SpaceError({ reason: "storage", message: "Could not place the chats." }),
+              )
+            : real.assignThreads(assignment),
+      }),
+    ),
+  ).pipe(Layer.provide(layerSupport));
+
   const layerWrappedImport =
     input.importThread === undefined
       ? Layer.empty
@@ -251,6 +269,7 @@ const clientLaunchHarness = (input: {
     layerWrappedLaunch,
     layerWrappedProjects,
     layerWrappedManagedFolders,
+    layerWrappedSpaces,
     layerWrappedImport,
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
@@ -1207,10 +1226,48 @@ it.effect("t3_thread_launch places a scratch chat in the named workspace, once p
       });
       expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: work.id }]);
 
-      // A retry replays the launch; where the user has since moved the chat stays.
+      // A retry replays the launch; where the user has since moved the chat stays, and is reported.
       yield* spaces.assignThreads({ spaceId: personal.id, threadIds: [threadId] });
-      yield* launch("work", "notes-1");
+      const replayed = yield* launch("work", "notes-1");
+      expect(replayed.at(-1)?.result).toMatchObject({
+        space: { id: personal.id, name: "Personal" },
+      });
       expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: personal.id }]);
+    }),
+  ),
+);
+
+it.effect("t3_thread_launch retried after a failed placement places the chat", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { built, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        failPlacements: { remaining: 1 },
+      });
+      const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
+      const work = yield* spaces.create({ name: "Work" });
+      const launch = () =>
+        call("t3_thread_launch", {
+          title: "Notes",
+          scratch: true,
+          space: "Work",
+          clientRequestId: "notes-2",
+          modelSelection,
+        });
+
+      const failed = yield* launch();
+      const threadId = launched[0]!.threadId!;
+      expect(failed.at(-1)?.result).toMatchObject({
+        code: "orchestration_error",
+        message: expect.stringContaining(threadId),
+      });
+      expect((yield* spaces.snapshot()).threads).toEqual([]);
+
+      const retried = yield* launch();
+      expect(retried.at(-1)?.result).toMatchObject({ space: { id: work.id } });
+      expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: work.id }]);
     }),
   ),
 );
@@ -1277,7 +1334,7 @@ it.effect("t3_thread_launch refuses space from a linked environment that does no
       const silent = yield* launch({ space: "Work" });
       expect(silent.at(-1)?.result).toMatchObject({
         code: "invalid_request",
-        message: "That environment does not support workspaces.",
+        message: expect.stringContaining("chat thread:remote was started there without one"),
       });
       const plain = yield* launch({});
       expect(plain.at(-1)?.result).toMatchObject({ threadId: "thread:remote" });
