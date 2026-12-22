@@ -40,9 +40,11 @@ function snapshot(
   spaces: Space[],
   projects: Array<[string, string]> = [],
   threads: Array<[string, string]> = [],
+  defaultSpaceId = spaces[0]!.id,
 ): SpaceSnapshot {
   return {
     spaces,
+    defaultSpaceId,
     projects: projects.map(([p, s]) => ({
       projectId: ProjectId.make(p),
       spaceId: SpaceId.make(s),
@@ -74,8 +76,11 @@ function currentOf(snapshots: SpaceSnapshots, name: string) {
 }
 
 describe("space visibility", () => {
-  it("a project without an assignment belongs to the first space by sort key", () => {
-    const snapshots: SpaceSnapshots = new Map([[envA, snapshot([work, personal])]]);
+  it("an unassigned project stays in the default workspace when another is ordered first", () => {
+    const reordered = { ...work, sortKey: 0 };
+    const snapshots: SpaceSnapshots = new Map([
+      [envA, snapshot([reordered, { ...personal, sortKey: 1 }], [], [], personal.id)],
+    ]);
     const p1 = ProjectId.make("p1");
     const inPersonal = buildSpaceVisibility({
       snapshots,
@@ -231,6 +236,16 @@ describe("withoutRecordedAssignments", () => {
       [envA, snapshot([personal, work], [["p1", "space:work"]], [])],
     ]);
     expect(withoutRecordedAssignments(pending, recorded).projects.size).toBe(0);
+  });
+
+  it("a move into the default is recorded once the item's row is gone", () => {
+    const pending = pendingOf([[`${envA}:p1`, "personal"]]);
+    const moving: SpaceSnapshots = new Map([
+      [envA, snapshot([personal, work], [["p1", "space:work"]], [])],
+    ]);
+    expect(withoutRecordedAssignments(pending, moving)).toBe(pending);
+    const moved: SpaceSnapshots = new Map([[envA, snapshot([personal, work])]]);
+    expect(withoutRecordedAssignments(pending, moved).projects.size).toBe(0);
   });
 
   it("drops a mark whose name no longer names a space in its environment", () => {

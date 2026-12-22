@@ -1,33 +1,41 @@
-import type { ProjectId, Space, SpaceId, SpaceSnapshot, ThreadId } from "@t3tools/contracts";
+import {
+  spaceNameKey,
+  type ProjectId,
+  type Space,
+  type SpaceId,
+  type SpaceSnapshot,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 
-export const nameKey = (name: string) => name.trim().toLowerCase();
-
-/** The one default rule: no assignment, or one pointing at a deleted workspace, is the first. */
-const spaceById = (snapshot: SpaceSnapshot, id: SpaceId | undefined) =>
-  snapshot.spaces.find((space) => space.id === id) ?? snapshot.spaces[0];
-
-export const spaceOfProject = (snapshot: SpaceSnapshot, projectId: ProjectId) =>
-  spaceById(snapshot, snapshot.projects.find((entry) => entry.projectId === projectId)?.spaceId);
-
-/** Scratch chats are placed per root thread: a chat's descendants stay with it. */
-export const spaceOfScratchThread = (
-  snapshot: SpaceSnapshot,
-  thread: { readonly id: ThreadId; readonly lineage: { readonly rootThreadId?: ThreadId | null } },
-) => {
-  const rootThreadId = thread.lineage.rootThreadId ?? thread.id;
-  return spaceById(
-    snapshot,
-    snapshot.threads.find((entry) => entry.threadId === rootThreadId)?.spaceId,
-  );
+/**
+ * The one membership rule: a project or scratch chat is in its row's workspace, or in the
+ * default one when it has no row (or a row for a deleted workspace). Scratch chats are placed
+ * per root thread, so a chat's descendants stay with it.
+ */
+export const spaceMembership = (snapshot: SpaceSnapshot) => {
+  const byId = new Map(snapshot.spaces.map((space) => [space.id, space]));
+  const projects = new Map(snapshot.projects.map((row) => [row.projectId, row.spaceId]));
+  const threads = new Map(snapshot.threads.map((row) => [row.threadId, row.spaceId]));
+  const fallback = byId.get(snapshot.defaultSpaceId);
+  const spaceOf = (id: SpaceId | undefined) => (id === undefined ? undefined : byId.get(id));
+  return {
+    ofProject: (projectId: ProjectId): Space | undefined =>
+      spaceOf(projects.get(projectId)) ?? fallback,
+    ofScratchThread: (thread: {
+      readonly id: ThreadId;
+      readonly lineage: { readonly rootThreadId?: ThreadId | null };
+    }): Space | undefined =>
+      spaceOf(threads.get(thread.lineage.rootThreadId ?? thread.id)) ?? fallback,
+  };
 };
 
 /** A workspace by id, or by exact name ignoring case and surrounding whitespace. */
 export const findSpace = (snapshot: SpaceSnapshot, reference: string): Space | undefined =>
   snapshot.spaces.find((space) => space.id === reference) ??
-  snapshot.spaces.find((space) => nameKey(space.name) === nameKey(reference));
+  snapshot.spaces.find((space) => spaceNameKey(space.name) === spaceNameKey(reference));
 
 /** Whether each chat is in `target`, by its project, or by its own placement when it is scratch. */
 export const threadsInSpace = Effect.fn("spaceMembership.threadsInSpace")(function* (
@@ -45,9 +53,10 @@ export const threadsInSpace = Effect.fn("spaceMembership.threadsInSpace")(functi
     [...new Set(threads.map((thread) => thread.projectId))],
     (projectId) => folders.isScratchProject(projectId),
   );
+  const membership = spaceMembership(snapshot);
   return (thread: (typeof threads)[number]) =>
     (scratchProjectId._tag === "Some" && scratchProjectId.value === thread.projectId
-      ? spaceOfScratchThread(snapshot, thread)
-      : spaceOfProject(snapshot, thread.projectId)
+      ? membership.ofScratchThread(thread)
+      : membership.ofProject(thread.projectId)
     )?.id === target.id;
 });

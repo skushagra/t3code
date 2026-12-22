@@ -4,6 +4,7 @@ import {
   SpaceId,
   SpaceProjectAssignment,
   SpaceThreadAssignment,
+  spaceNameKey,
   type ProjectId,
   type SpaceAssignProjectsInput,
   type SpaceAssignThreadsInput,
@@ -24,9 +25,10 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import { findSpace, nameKey } from "./spaceMembership.ts";
+import { findSpace } from "./spaceMembership.ts";
 
 const DEFAULT_SPACE_NAME = "Personal";
+const DEFAULT_SPACE_KEY = "default_space_id";
 
 const decodeSpaces = Schema.decodeUnknownEffect(Schema.Array(Space));
 const decodeProjects = Schema.decodeUnknownEffect(Schema.Array(SpaceProjectAssignment));
@@ -55,7 +57,7 @@ const make = Effect.gen(function* () {
     const now = yield* nowIso;
     yield* sql`
         INSERT INTO fork_spaces (space_id, name, name_key, sort_key, created_at, updated_at)
-        VALUES (${id}, ${name}, ${nameKey(name)}, ${sortKey}, ${now}, ${now})
+        VALUES (${id}, ${name}, ${spaceNameKey(name)}, ${sortKey}, ${now}, ${now})
       `;
     return { id, name, sortKey, createdAt: now, updatedAt: now } satisfies Space;
   });
@@ -67,23 +69,51 @@ const make = Effect.gen(function* () {
   yield* sql`CREATE TABLE IF NOT EXISTS fork_spaces (space_id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, sort_key INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`;
   yield* sql`CREATE TABLE IF NOT EXISTS fork_space_projects (project_id TEXT PRIMARY KEY, space_id TEXT NOT NULL)`;
   yield* sql`CREATE TABLE IF NOT EXISTS fork_space_threads (thread_id TEXT PRIMARY KEY, space_id TEXT NOT NULL)`;
-  const existing = yield* sql<{ count: number }>`SELECT COUNT(*) AS "count" FROM fork_spaces`;
-  if ((existing[0]?.count ?? 0) === 0) {
-    yield* insertSpace(DEFAULT_SPACE_NAME, 0);
-  }
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_space_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
+
+  const storedDefault = sql<{ id: string }>`SELECT m.value AS "id" FROM fork_space_meta m
+    JOIN fork_spaces s ON s.space_id = m.value WHERE m.key = ${DEFAULT_SPACE_KEY}`;
+
+  const setDefault = Effect.fn("SpaceService.setDefault")(function* (id: string) {
+    yield* sql`INSERT INTO fork_space_meta (key, value) VALUES (${DEFAULT_SPACE_KEY}, ${id})
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+    // Rows only place items outside the default.
+    yield* sql`DELETE FROM fork_space_projects WHERE space_id = ${id}`;
+    yield* sql`DELETE FROM fork_space_threads WHERE space_id = ${id}`;
+  });
+
+  /** A missing default, or one naming a deleted space, becomes the first space by sort key. */
+  const healDefault = Effect.gen(function* () {
+    const stored = yield* storedDefault;
+    if (stored[0] !== undefined) return stored[0].id;
+    const first = yield* sql<{ id: string }>`SELECT space_id AS "id" FROM fork_spaces
+      ORDER BY sort_key ASC, created_at ASC LIMIT 1`;
+    const id = first[0]?.id ?? (yield* insertSpace(DEFAULT_SPACE_NAME, 0)).id;
+    yield* setDefault(id);
+    return id;
+  });
+
+  yield* sql.withTransaction(healDefault);
 
   const storage = <A, E, R>(effect: Effect.Effect<A, E, R>, message: string) =>
     effect.pipe(Effect.mapError((cause) => fail("storage", message, cause)));
 
   const snapshot = Effect.fn("SpaceService.snapshot")(function* () {
     const read = Effect.gen(function* () {
-      const spaces = yield* selectSpaces;
+      const spaces = yield* decodeSpaces(yield* selectSpaces);
+      const stored = yield* storedDefault;
       const projects = yield* sql`SELECT project_id AS "projectId", space_id AS "spaceId"
         FROM fork_space_projects ORDER BY project_id`;
       const threads = yield* sql`SELECT thread_id AS "threadId", space_id AS "spaceId"
         FROM fork_space_threads ORDER BY thread_id`;
+      // Every write heals the stored default first, so the fallback only covers outside edits.
+      const defaultSpaceId = stored[0]?.id ?? spaces[0]?.id;
+      if (defaultSpaceId === undefined) {
+        return yield* fail("storage", "No workspace exists.");
+      }
       return {
-        spaces: yield* decodeSpaces(spaces),
+        spaces,
+        defaultSpaceId: SpaceId.make(defaultSpaceId),
         projects: yield* decodeProjects(projects),
         threads: yield* decodeThreads(threads),
       };
@@ -116,13 +146,13 @@ const make = Effect.gen(function* () {
   const nameTakenByOther = (name: string, exceptId?: string) =>
     sql<{
       id: string;
-    }>`SELECT space_id AS "id" FROM fork_spaces WHERE name_key = ${nameKey(name)}`.pipe(
+    }>`SELECT space_id AS "id" FROM fork_spaces WHERE name_key = ${spaceNameKey(name)}`.pipe(
       Effect.map((rows) => rows.some((row) => row.id !== exceptId)),
     );
 
   // Uninterruptible so a cancelled request cannot commit without telling subscribers.
-  const write = <A, E, R>(body: Effect.Effect<A, E, R>, message: string) =>
-    sql.withTransaction(body).pipe(
+  const write = <A, E, R>(body: (defaultId: string) => Effect.Effect<A, E, R>, message: string) =>
+    sql.withTransaction(Effect.flatMap(healDefault, body)).pipe(
       Effect.mapError((error) => (isSpaceError(error) ? error : fail("storage", message, error))),
       Effect.tap(() => notifyChanged),
       Effect.uninterruptible,
@@ -133,15 +163,16 @@ const make = Effect.gen(function* () {
   }) {
     const trimmed = name.trim();
     return yield* write(
-      Effect.gen(function* () {
-        if (yield* nameTakenByOther(trimmed)) {
-          return yield* fail("duplicate_name", `A workspace named "${trimmed}" already exists.`);
-        }
-        const max = yield* sql<{
-          max: number | null;
-        }>`SELECT MAX(sort_key) AS "max" FROM fork_spaces`;
-        return yield* insertSpace(trimmed, (max[0]?.max ?? -1) + 1);
-      }),
+      () =>
+        Effect.gen(function* () {
+          if (yield* nameTakenByOther(trimmed)) {
+            return yield* fail("duplicate_name", `A workspace named "${trimmed}" already exists.`);
+          }
+          const max = yield* sql<{
+            max: number | null;
+          }>`SELECT MAX(sort_key) AS "max" FROM fork_spaces`;
+          return yield* insertSpace(trimmed, (max[0]?.max ?? -1) + 1);
+        }),
       "Could not create the workspace.",
     );
   });
@@ -153,17 +184,17 @@ const make = Effect.gen(function* () {
     const trimmed = name.trim();
     const now = yield* nowIso;
     yield* write(
-      Effect.gen(function* () {
-        yield* requireSpace(spaceId);
-        if (yield* nameTakenByOther(trimmed, spaceId)) {
-          return yield* fail("duplicate_name", `A workspace named "${trimmed}" already exists.`);
-        }
-        yield* sql`UPDATE fork_spaces SET name = ${trimmed}, name_key = ${nameKey(trimmed)},
+      () =>
+        Effect.gen(function* () {
+          yield* requireSpace(spaceId);
+          if (yield* nameTakenByOther(trimmed, spaceId)) {
+            return yield* fail("duplicate_name", `A workspace named "${trimmed}" already exists.`);
+          }
+          yield* sql`UPDATE fork_spaces SET name = ${trimmed}, name_key = ${spaceNameKey(trimmed)},
             updated_at = ${now} WHERE space_id = ${spaceId}`;
-      }),
+        }),
       "Could not rename the workspace.",
     );
-    return yield* snapshot();
   });
 
   const reorder: SpaceService["Service"]["reorder"] = Effect.fn("SpaceService.reorder")(function* ({
@@ -171,24 +202,24 @@ const make = Effect.gen(function* () {
   }) {
     const now = yield* nowIso;
     yield* write(
-      Effect.gen(function* () {
-        const rows = yield* sql<{ id: string }>`SELECT space_id AS "id" FROM fork_spaces`;
-        const known = new Set(rows.map((row) => row.id));
-        if (
-          spaceIds.length !== known.size ||
-          new Set(spaceIds).size !== known.size ||
-          !spaceIds.every((id) => known.has(id))
-        ) {
-          return yield* fail("invalid_order", "Reorder needs every workspace exactly once.");
-        }
-        for (const [index, id] of spaceIds.entries()) {
-          yield* sql`UPDATE fork_spaces SET sort_key = ${index}, updated_at = ${now}
+      () =>
+        Effect.gen(function* () {
+          const rows = yield* sql<{ id: string }>`SELECT space_id AS "id" FROM fork_spaces`;
+          const known = new Set(rows.map((row) => row.id));
+          if (
+            spaceIds.length !== known.size ||
+            new Set(spaceIds).size !== known.size ||
+            !spaceIds.every((id) => known.has(id))
+          ) {
+            return yield* fail("invalid_order", "Reorder needs every workspace exactly once.");
+          }
+          for (const [index, id] of spaceIds.entries()) {
+            yield* sql`UPDATE fork_spaces SET sort_key = ${index}, updated_at = ${now}
               WHERE space_id = ${id}`;
-        }
-      }),
+          }
+        }),
       "Could not reorder the workspaces.",
     );
-    return yield* snapshot();
   });
 
   const remove: SpaceService["Service"]["delete"] = Effect.fn("SpaceService.delete")(function* ({
@@ -196,57 +227,73 @@ const make = Effect.gen(function* () {
     moveToSpaceId,
   }) {
     yield* write(
-      Effect.gen(function* () {
-        yield* requireSpace(spaceId);
-        const count = yield* sql<{ count: number }>`SELECT COUNT(*) AS "count" FROM fork_spaces`;
-        if ((count[0]?.count ?? 0) <= 1) {
-          return yield* fail("last_space", "The last workspace cannot be deleted.");
-        }
-        if (moveToSpaceId === spaceId) {
-          return yield* fail("invalid_target", "Choose a different workspace to move into.");
-        }
-        yield* requireSpace(moveToSpaceId);
-        yield* sql`UPDATE fork_space_projects SET space_id = ${moveToSpaceId} WHERE space_id = ${spaceId}`;
-        yield* sql`UPDATE fork_space_threads SET space_id = ${moveToSpaceId} WHERE space_id = ${spaceId}`;
-        yield* sql`DELETE FROM fork_spaces WHERE space_id = ${spaceId}`;
-      }),
+      (defaultId) =>
+        Effect.gen(function* () {
+          yield* requireSpace(spaceId);
+          const count = yield* sql<{
+            count: number;
+          }>`SELECT COUNT(*) AS "count" FROM fork_spaces`;
+          if ((count[0]?.count ?? 0) <= 1) {
+            return yield* fail("last_space", "The last workspace cannot be deleted.");
+          }
+          if (moveToSpaceId === spaceId) {
+            return yield* fail("invalid_target", "Choose a different workspace to move into.");
+          }
+          if (!(yield* spaceExists(moveToSpaceId))) {
+            return yield* fail("not_found", `No workspace matches "${moveToSpaceId}".`);
+          }
+          if (spaceId === defaultId) {
+            // The default's items have no rows, so handing the default over moves them.
+            yield* setDefault(moveToSpaceId);
+          } else if (moveToSpaceId === defaultId) {
+            yield* sql`DELETE FROM fork_space_projects WHERE space_id = ${spaceId}`;
+            yield* sql`DELETE FROM fork_space_threads WHERE space_id = ${spaceId}`;
+          } else {
+            yield* sql`UPDATE fork_space_projects SET space_id = ${moveToSpaceId} WHERE space_id = ${spaceId}`;
+            yield* sql`UPDATE fork_space_threads SET space_id = ${moveToSpaceId} WHERE space_id = ${spaceId}`;
+          }
+          yield* sql`DELETE FROM fork_spaces WHERE space_id = ${spaceId}`;
+        }),
       "Could not delete the workspace.",
     );
-    return yield* snapshot();
   });
 
   const assignProjects: SpaceService["Service"]["assignProjects"] = Effect.fn(
     "SpaceService.assignProjects",
   )(function* ({ spaceId, projectIds }) {
     yield* write(
-      Effect.gen(function* () {
-        yield* requireSpace(spaceId);
-        for (const projectId of projectIds) {
-          yield* sql`INSERT INTO fork_space_projects (project_id, space_id)
-            VALUES (${projectId}, ${spaceId})
-            ON CONFLICT (project_id) DO UPDATE SET space_id = excluded.space_id`;
-        }
-      }),
+      (defaultId) =>
+        Effect.gen(function* () {
+          yield* requireSpace(spaceId);
+          for (const projectId of projectIds) {
+            yield* spaceId === defaultId
+              ? sql`DELETE FROM fork_space_projects WHERE project_id = ${projectId}`
+              : sql`INSERT INTO fork_space_projects (project_id, space_id)
+                  VALUES (${projectId}, ${spaceId})
+                  ON CONFLICT (project_id) DO UPDATE SET space_id = excluded.space_id`;
+          }
+        }),
       "Could not move the projects.",
     );
-    return yield* snapshot();
   });
 
   const assignThreads: SpaceService["Service"]["assignThreads"] = Effect.fn(
     "SpaceService.assignThreads",
   )(function* ({ spaceId, threadIds }) {
     yield* write(
-      Effect.gen(function* () {
-        yield* requireSpace(spaceId);
-        for (const threadId of threadIds) {
-          yield* sql`INSERT INTO fork_space_threads (thread_id, space_id)
-            VALUES (${threadId}, ${spaceId})
-            ON CONFLICT (thread_id) DO UPDATE SET space_id = excluded.space_id`;
-        }
-      }),
+      (defaultId) =>
+        Effect.gen(function* () {
+          yield* requireSpace(spaceId);
+          for (const threadId of threadIds) {
+            yield* spaceId === defaultId
+              ? sql`DELETE FROM fork_space_threads WHERE thread_id = ${threadId}`
+              : sql`INSERT INTO fork_space_threads (thread_id, space_id)
+                  VALUES (${threadId}, ${spaceId})
+                  ON CONFLICT (thread_id) DO UPDATE SET space_id = excluded.space_id`;
+          }
+        }),
       "Could not move the chats.",
     );
-    return yield* snapshot();
   });
 
   const resolve: SpaceService["Service"]["resolve"] = Effect.fn("SpaceService.resolve")(
@@ -272,9 +319,10 @@ const make = Effect.gen(function* () {
     );
     if (assigned.length === 0) return;
     yield* write(
-      Effect.forEach(ids, (id) => sql`DELETE FROM fork_space_projects WHERE project_id = ${id}`, {
-        discard: true,
-      }),
+      () =>
+        Effect.forEach(ids, (id) => sql`DELETE FROM fork_space_projects WHERE project_id = ${id}`, {
+          discard: true,
+        }),
       "Could not forget the projects' workspaces.",
     );
   });
@@ -292,9 +340,10 @@ const make = Effect.gen(function* () {
     );
     if (assigned.length === 0) return;
     yield* write(
-      Effect.forEach(ids, (id) => sql`DELETE FROM fork_space_threads WHERE thread_id = ${id}`, {
-        discard: true,
-      }),
+      () =>
+        Effect.forEach(ids, (id) => sql`DELETE FROM fork_space_threads WHERE thread_id = ${id}`, {
+          discard: true,
+        }),
       "Could not forget the chats' workspaces.",
     );
   });
@@ -322,16 +371,17 @@ export class SpaceService extends Context.Service<
     readonly snapshot: () => Effect.Effect<SpaceSnapshot, SpaceError>;
     readonly subscribeSnapshot: () => Stream.Stream<SpaceSnapshot, SpaceError>;
     readonly create: (input: SpaceCreateInput) => Effect.Effect<Space, SpaceError>;
-    readonly rename: (input: SpaceRenameInput) => Effect.Effect<SpaceSnapshot, SpaceError>;
-    readonly reorder: (input: SpaceReorderInput) => Effect.Effect<SpaceSnapshot, SpaceError>;
-    /** Moves the space's projects and scratch chats to `moveToSpaceId`, then removes it. */
-    readonly delete: (input: SpaceDeleteInput) => Effect.Effect<SpaceSnapshot, SpaceError>;
-    readonly assignProjects: (
-      input: SpaceAssignProjectsInput,
-    ) => Effect.Effect<SpaceSnapshot, SpaceError>;
-    readonly assignThreads: (
-      input: SpaceAssignThreadsInput,
-    ) => Effect.Effect<SpaceSnapshot, SpaceError>;
+    readonly rename: (input: SpaceRenameInput) => Effect.Effect<void, SpaceError>;
+    /** Changes order only: membership follows the stored default, not the first space. */
+    readonly reorder: (input: SpaceReorderInput) => Effect.Effect<void, SpaceError>;
+    /**
+     * Moves the space's projects and scratch chats to `moveToSpaceId`, then removes it. Deleting
+     * the default makes `moveToSpaceId` the default.
+     */
+    readonly delete: (input: SpaceDeleteInput) => Effect.Effect<void, SpaceError>;
+    /** Assigning to the default removes the row, as the default needs none. */
+    readonly assignProjects: (input: SpaceAssignProjectsInput) => Effect.Effect<void, SpaceError>;
+    readonly assignThreads: (input: SpaceAssignThreadsInput) => Effect.Effect<void, SpaceError>;
     /** Matches an exact id, or a name ignoring case and surrounding whitespace. */
     readonly resolve: (idOrName: string) => Effect.Effect<Space, SpaceError>;
     readonly forgetProjects: (ids: ReadonlyArray<ProjectId>) => Effect.Effect<void, SpaceError>;

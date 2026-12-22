@@ -44,7 +44,7 @@ const SpaceListTool = Tool.make("t3_space_list", {
 const SpaceSaveTool = Tool.make("t3_space_save", {
   ...shared,
   description:
-    "Create a workspace, or rename or move one. Workspaces group projects; not a folder or worktree.",
+    "Create a workspace, or rename or reorder one. Workspaces group projects; not a folder or worktree.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     spaceId: Schema.optional(SpaceId),

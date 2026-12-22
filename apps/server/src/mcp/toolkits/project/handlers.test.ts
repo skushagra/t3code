@@ -1208,7 +1208,7 @@ it.effect("t3_thread_launch places a scratch chat in the named workspace, once p
       });
       const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
       const work = yield* spaces.create({ name: "Work" });
-      const personal = (yield* spaces.snapshot()).spaces[0]!;
+      const clients = yield* spaces.create({ name: "Clients" });
       const launch = (space: string, clientRequestId: string) =>
         call("t3_thread_launch", {
           title: "Notes",
@@ -1227,12 +1227,12 @@ it.effect("t3_thread_launch places a scratch chat in the named workspace, once p
       expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: work.id }]);
 
       // A retry replays the launch; where the user has since moved the chat stays, and is reported.
-      yield* spaces.assignThreads({ spaceId: personal.id, threadIds: [threadId] });
+      yield* spaces.assignThreads({ spaceId: clients.id, threadIds: [threadId] });
       const replayed = yield* launch("work", "notes-1");
       expect(replayed.at(-1)?.result).toMatchObject({
-        space: { id: personal.id, name: "Personal" },
+        space: { id: clients.id, name: "Clients" },
       });
-      expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: personal.id }]);
+      expect((yield* spaces.snapshot()).threads).toEqual([{ threadId, spaceId: clients.id }]);
     }),
   ),
 );

@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as SpaceService from "../../../spaces/SpaceService.ts";
-import { spaceOfProject } from "../../../spaces/spaceMembership.ts";
+import { spaceMembership } from "../../../spaces/spaceMembership.ts";
 import { spaceFailure, validSpaceReference } from "../../spaceReference.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
@@ -22,13 +22,16 @@ export const layer = McpToolAccess.toLayer(SpaceToolkit, {
       const listed = yield* Effect.filter(shells, (shell) =>
         folders.isScratchProject(shell.id).pipe(Effect.map((scratch) => !scratch)),
       );
+      const membership = spaceMembership(snapshot);
+      const projectIdsBySpace = Map.groupBy(
+        listed.map((shell) => shell.id),
+        (projectId) => membership.ofProject(projectId)?.id,
+      );
       return {
         spaces: snapshot.spaces.map(({ id, name }) => ({
           id,
           name,
-          projectIds: listed
-            .filter((shell) => spaceOfProject(snapshot, shell.id)?.id === id)
-            .map((shell) => shell.id),
+          projectIds: projectIdsBySpace.get(id) ?? [],
         })),
       };
     }).pipe(Effect.catchTags({ SpaceError: (error) => Effect.fail(spaceFailure(error)) })),
@@ -41,7 +44,7 @@ export const layer = McpToolAccess.toLayer(SpaceToolkit, {
         if (name === undefined) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
-            message: "Give `name` to create a workspace, or `spaceId` to rename or move one.",
+            message: "Give `name` to create a workspace, or `spaceId` to rename or reorder one.",
           });
         }
         id = (yield* spaces.create({ name })).id;

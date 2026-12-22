@@ -1721,10 +1721,11 @@ describe("sidebar workspaces", () => {
       createdAt: "2026-12-22T00:00:00.000Z",
       updatedAt: "2026-12-22T00:00:00.000Z",
     });
-    // The home project has no row, so it belongs to the first workspace.
+    // The home project has no row, so it belongs to the default workspace.
     const snapshot = Atom.make(
       AsyncResult.success<SpaceSnapshot>({
         spaces: [space(personalRef.spaceId, "Personal", 0), space(workRef.spaceId, "Work", 1)],
+        defaultSpaceId: personalRef.spaceId,
         projects: [{ projectId: work.id, spaceId: workRef.spaceId }],
         threads: [],
       }),

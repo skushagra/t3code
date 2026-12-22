@@ -30,6 +30,7 @@ function snapshot(names: ReadonlyArray<readonly [SpaceId, string]>): SpaceSnapsh
       createdAt: "2026-12-22T00:00:00.000Z",
       updatedAt: "2026-12-22T00:00:00.000Z",
     })),
+    defaultSpaceId: names[0]![0],
     projects: [],
     threads: [],
   };

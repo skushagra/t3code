@@ -68,7 +68,7 @@ import {
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
-import { spaceOfProject, spaceOfScratchThread } from "../../../spaces/spaceMembership.ts";
+import { spaceMembership } from "../../../spaces/spaceMembership.ts";
 import { resolveSpace, spaceFailure, spaceFailureCode } from "../../spaceReference.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
@@ -234,14 +234,17 @@ const withSavedProjectSettings = Effect.gen(function* () {
 
 const withProjectSpace = Effect.gen(function* () {
   const spaces = yield* SpaceService.SpaceService;
-  const snapshot = yield* spaces.snapshot().pipe(Effect.mapError(spaceFailure));
-  return <P extends { readonly id: ProjectRecord["id"] }>(project: P) => {
-    const space = spaceOfProject(snapshot, project.id);
-    return {
-      ...project,
-      ...(space === undefined ? {} : { space: { id: space.id, name: space.name } }),
-    };
-  };
+  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const membership = spaceMembership(yield* spaces.snapshot().pipe(Effect.mapError(spaceFailure)));
+  // As in t3_space_list: the scratch project's chats are placed one by one, so it has no workspace.
+  return <P extends { readonly id: ProjectRecord["id"] }>(project: P) =>
+    Effect.map(folders.isScratchProject(project.id), (scratch) => {
+      const space = scratch ? undefined : membership.ofProject(project.id);
+      return {
+        ...project,
+        ...(space === undefined ? {} : { space: { id: space.id, name: space.name } }),
+      };
+    });
 });
 
 // The project is already committed, so a failed Settings read must not report the create as failed.
@@ -770,7 +773,7 @@ const placeScratchChat = Effect.fn("McpProject.placeScratchChat")(function* (
     yield* spaces.assignThreads({ spaceId, threadIds: [threadId] }).pipe(Effect.mapError(unplaced));
     snapshot = yield* spaces.snapshot().pipe(Effect.mapError(unplaced));
   }
-  return spaceOfScratchThread(snapshot, { id: threadId, lineage: {} });
+  return spaceMembership(snapshot).ofScratchThread({ id: threadId, lineage: {} });
 });
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
@@ -949,7 +952,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const withSpace = yield* withProjectSpace;
       return {
         ...page,
-        projects: page.projects.map((project) => withSpace(withSettings(project))),
+        projects: yield* Effect.forEach(page.projects, (project) =>
+          withSpace(withSettings(project)),
+        ),
       };
     }),
   ),
@@ -963,7 +968,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           message: "The project was not found.",
         });
       const withSettings = yield* withSavedProjectSettings;
-      return (yield* withProjectSpace)(withSettings(result.value));
+      return yield* (yield* withProjectSpace)(withSettings(result.value));
     }),
   ),
   t3_project_create: McpToolAccess.writesEnvironment(
@@ -1072,7 +1077,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             .pipe(Effect.mapError(spaceFailure));
         }
         const withSettings = yield* withSavedProjectSettings;
-        return (yield* withProjectSpace)(withSettings(updated));
+        return yield* (yield* withProjectSpace)(withSettings(updated));
       }),
     ),
     // An older peer ignores `space`, so its success would otherwise read as a move.

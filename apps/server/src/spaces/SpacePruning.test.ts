@@ -56,15 +56,16 @@ const withPruning = (input: {
     ),
   );
 
-const firstSpaceId = Effect.flatMap(SpaceService, (spaces) =>
-  Effect.map(spaces.snapshot(), (snapshot) => snapshot.spaces[0]!.id),
+// The default workspace keeps no rows, so assignments go to another one.
+const workSpaceId = Effect.flatMap(SpaceService, (spaces) =>
+  Effect.map(spaces.create({ name: "Work" }), (space) => space.id),
 );
 
 it.effect("a deleted thread's workspace assignment is dropped", () =>
   Effect.gen(function* () {
     const spaces = yield* SpaceService;
     const threadId = ThreadId.make("t1");
-    yield* spaces.assignThreads({ spaceId: yield* firstSpaceId, threadIds: [threadId] });
+    yield* spaces.assignThreads({ spaceId: yield* workSpaceId, threadIds: [threadId] });
     const threadEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
     yield* Queue.offer(threadEvents, {
       type: "thread.deleted",
@@ -83,7 +84,7 @@ it.effect("a deleted project's workspace assignment is dropped", () =>
   Effect.gen(function* () {
     const spaces = yield* SpaceService;
     const projectId = ProjectId.make("p1");
-    yield* spaces.assignProjects({ spaceId: yield* firstSpaceId, projectIds: [projectId] });
+    yield* spaces.assignProjects({ spaceId: yield* workSpaceId, projectIds: [projectId] });
     const applicationEvents = yield* Queue.unbounded<ApplicationStoredEvent>();
     yield* Queue.offer(applicationEvents, {
       sequence: 1,
@@ -105,7 +106,7 @@ it.effect("assignments of projects and threads deleted while the server was down
   Effect.gen(function* () {
     const spaces = yield* SpaceService;
     const sql = yield* SqlClient.SqlClient;
-    const spaceId = yield* firstSpaceId;
+    const spaceId = yield* workSpaceId;
     const at = "2026-01-01T00:00:00.000Z";
     const addProjectAndThread = Effect.fn("test.addProjectAndThread")(function* (
       id: string,

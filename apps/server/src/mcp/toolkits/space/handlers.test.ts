@@ -185,7 +185,10 @@ it.effect("t3_space_delete moves projects to an id or name and refuses the last 
       const work = yield* spaces.create({ name: "Work" });
       yield* spaces.assignProjects({ spaceId: work.id, projectIds: [ProjectId.make("p")] });
       const missing = yield* call("t3_space_delete", { spaceId: work.id, moveTo: "Nowhere" });
-      expect(missing).toMatchObject({ code: "invalid_request" });
+      expect(missing).toMatchObject({
+        code: "invalid_request",
+        message: 'No workspace matches "Nowhere".',
+      });
       const long = yield* call("t3_space_delete", { spaceId: work.id, moveTo: "x".repeat(65) });
       expect(long).toMatchObject({ code: "invalid_request" });
       const self = yield* call("t3_space_delete", { spaceId: work.id, moveTo: "WORK" });
@@ -193,9 +196,8 @@ it.effect("t3_space_delete moves projects to an id or name and refuses the last 
 
       const deleted = yield* call("t3_space_delete", { spaceId: work.id, moveTo: " personal " });
       expect(deleted).toEqual({ deleted: work.id, movedTo: personal.id });
-      expect((yield* spaces.snapshot()).projects).toEqual([
-        { projectId: "p", spaceId: personal.id },
-      ]);
+      // Personal is the default, which holds its projects without rows.
+      expect((yield* spaces.snapshot()).projects).toEqual([]);
     }),
   ),
 );

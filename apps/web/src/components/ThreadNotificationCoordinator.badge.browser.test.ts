@@ -305,7 +305,7 @@ function setup() {
       route.params = { environmentId, threadId };
       for (const listener of routeListeners) listener();
     },
-    // Personal is first, so it owns everything except the project assigned to Work.
+    // Personal is the default, so it owns everything except the project assigned to Work.
     seedSpaces: (current: typeof personalRef) => {
       testRegistry.set(
         spaceSnapshotAtom,
@@ -314,6 +314,7 @@ function setup() {
             spaceRow(personalRef.spaceId, "Personal", 0),
             spaceRow(workRef.spaceId, "Work", 1),
           ],
+          defaultSpaceId: personalRef.spaceId,
           projects: [{ projectId: "project" as never, spaceId: workRef.spaceId }],
           threads: [],
         }),

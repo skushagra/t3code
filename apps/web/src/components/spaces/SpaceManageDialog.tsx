@@ -7,10 +7,9 @@ import {
   planSpaceDelete,
   planSpaceReorder,
   spaceEnvironmentIds,
-  spaceNameKey,
   type SwitcherSpace,
 } from "@t3tools/client-runtime/state/spaces";
-import { SPACE_NAME_MAX_LENGTH } from "@t3tools/contracts";
+import { SPACE_NAME_MAX_LENGTH, spaceNameKey } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, PencilIcon, Trash2Icon, XIcon } from "lucide-react";

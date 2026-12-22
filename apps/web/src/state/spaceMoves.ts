@@ -7,19 +7,19 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   planProjectSpaceMove,
-  spaceNameKey,
   type SpaceRef,
   type SpaceSnapshots,
   type SpaceThreadInput,
   type SwitcherSpace,
 } from "@t3tools/client-runtime/state/spaces";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedProjectRef,
-  ScopedThreadRef,
-  SpaceId,
-  ThreadId,
+import {
+  spaceNameKey,
+  type EnvironmentId,
+  type ProjectId,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+  type SpaceId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { getMessages, msg } from "gt-react";
 import type { Atom, AtomRegistry } from "effect/reactivity";

@@ -17,6 +17,11 @@ export const SPACE_NAME_MAX_LENGTH = 64;
 export const SpaceName = TrimmedNonEmptyString.check(Schema.isMaxLength(SPACE_NAME_MAX_LENGTH));
 export type SpaceName = typeof SpaceName.Type;
 
+/** Names are unique ignoring case and surrounding whitespace; this is the form compared. */
+export function spaceNameKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
 export const Space = Schema.Struct({
   id: SpaceId,
   name: SpaceName,
@@ -32,9 +37,13 @@ export type SpaceProjectAssignment = typeof SpaceProjectAssignment.Type;
 export const SpaceThreadAssignment = Schema.Struct({ threadId: ThreadId, spaceId: SpaceId });
 export type SpaceThreadAssignment = typeof SpaceThreadAssignment.Type;
 
-/** An unassigned project or scratch chat belongs to the first space by `sortKey`. */
+/**
+ * A project or scratch chat without a row belongs to `defaultSpaceId`. The server keeps no rows for
+ * the default, so reordering never moves anything.
+ */
 export const SpaceSnapshot = Schema.Struct({
   spaces: ForwardCompatibleArray(Space),
+  defaultSpaceId: SpaceId,
   projects: ForwardCompatibleArray(SpaceProjectAssignment),
   threads: ForwardCompatibleArray(SpaceThreadAssignment),
 });

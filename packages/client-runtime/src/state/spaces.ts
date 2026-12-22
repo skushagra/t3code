@@ -1,9 +1,10 @@
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedProjectRef,
-  SpaceId,
-  SpaceSnapshot,
+import {
+  spaceNameKey,
+  type EnvironmentId,
+  type ProjectId,
+  type ScopedProjectRef,
+  type SpaceId,
+  type SpaceSnapshot,
 } from "@t3tools/contracts";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -15,10 +16,6 @@ export interface SpaceRef {
 }
 
 export type SpaceSnapshots = ReadonlyMap<EnvironmentId, SpaceSnapshot>;
-
-export function spaceNameKey(name: string): string {
-  return name.trim().toLowerCase();
-}
 
 export interface SwitcherSpace {
   readonly key: string;
@@ -80,6 +77,42 @@ export interface PendingSpaceAssignments {
   readonly threads: ReadonlyMap<string, string>;
 }
 
+export interface SpaceVisibility {
+  readonly active: boolean;
+  /** Name key of the owning space, or null when the environment has no spaces (visible). */
+  projectSpaceKey(environmentId: EnvironmentId, projectId: ProjectId): string | null;
+  threadSpaceKey(thread: SpaceThreadInput): string | null;
+  isProjectVisible(environmentId: EnvironmentId, projectId: ProjectId): boolean;
+  isThreadVisible(thread: SpaceThreadInput): boolean;
+}
+
+interface EnvironmentLookup {
+  readonly defaultKey: string;
+  /** Name keys by project id and by scratch root thread id; rows naming no space are left out. */
+  readonly projects: ReadonlyMap<string, string>;
+  readonly threads: ReadonlyMap<string, string>;
+}
+
+/** The one membership rule: an item's row, else the snapshot's default. Null without spaces. */
+function environmentLookup(snapshot: SpaceSnapshot): EnvironmentLookup | null {
+  const nameKeyById = new Map(snapshot.spaces.map((s) => [s.id, spaceNameKey(s.name)]));
+  const defaultKey = nameKeyById.get(snapshot.defaultSpaceId);
+  if (defaultKey === undefined) return null;
+  const entries = <T extends { readonly spaceId: SpaceId }>(
+    rows: readonly T[],
+    id: (row: T) => string,
+  ) =>
+    rows.flatMap((row): Array<[string, string]> => {
+      const nameKey = nameKeyById.get(row.spaceId);
+      return nameKey === undefined ? [] : [[id(row), nameKey]];
+    });
+  return {
+    defaultKey,
+    projects: new Map(entries(snapshot.projects, (row) => row.projectId)),
+    threads: new Map(entries(snapshot.threads, (row) => row.threadId)),
+  };
+}
+
 /**
  * Drops marks the snapshots have caught up with, and marks whose name no longer names a space
  * in their environment (renamed or deleted, so they could never be recorded). Environments
@@ -94,50 +127,28 @@ export function withoutRecordedAssignments(
   if (pending.projects.size === 0 && pending.threads.size === 0) return pending;
   const projects = new Map(pending.projects);
   const threads = new Map(pending.threads);
+  const dropUnnamed = options.dropUnnamed ?? true;
   for (const [environmentId, snapshot] of snapshots) {
-    const nameKeyById = new Map(
-      snapshot.spaces.map((space) => [space.id, spaceNameKey(space.name)]),
-    );
-    const nameKeys = new Set(nameKeyById.values());
+    const lookup = environmentLookup(snapshot);
+    if (lookup === null) continue;
+    const nameKeys = new Set(snapshot.spaces.map((space) => spaceNameKey(space.name)));
     const prefix = `${environmentId}:`;
-    const dropUnnamed = options.dropUnnamed ?? true;
-    const prune = <T extends { readonly spaceId: SpaceId }>(
-      entries: Map<string, string>,
-      rows: readonly T[],
-      id: (row: T) => string,
-    ) => {
-      const recorded = new Map(rows.map((row) => [id(row), nameKeyById.get(row.spaceId)]));
+    const prune = (entries: Map<string, string>, recorded: ReadonlyMap<string, string>) => {
       for (const [key, nameKey] of entries) {
         if (!key.startsWith(prefix)) continue;
-        if (
-          (dropUnnamed && !nameKeys.has(nameKey)) ||
-          recorded.get(key.slice(prefix.length)) === nameKey
-        ) {
+        // The default holds its items without rows, so compare where the item is, not its row.
+        const effective = recorded.get(key.slice(prefix.length)) ?? lookup.defaultKey;
+        if ((dropUnnamed && !nameKeys.has(nameKey)) || effective === nameKey) {
           entries.delete(key);
         }
       }
     };
-    prune(projects, snapshot.projects, (row) => row.projectId);
-    prune(threads, snapshot.threads, (row) => row.threadId);
+    prune(projects, lookup.projects);
+    prune(threads, lookup.threads);
   }
   return projects.size === pending.projects.size && threads.size === pending.threads.size
     ? pending
     : { projects, threads };
-}
-
-export interface SpaceVisibility {
-  readonly active: boolean;
-  /** Name key of the owning space, or null when the environment has no spaces (visible). */
-  projectSpaceKey(environmentId: EnvironmentId, projectId: ProjectId): string | null;
-  threadSpaceKey(thread: SpaceThreadInput): string | null;
-  isProjectVisible(environmentId: EnvironmentId, projectId: ProjectId): boolean;
-  isThreadVisible(thread: SpaceThreadInput): boolean;
-}
-
-interface EnvironmentLookup {
-  readonly defaultKey: string;
-  readonly projects: ReadonlyMap<string, string>;
-  readonly threads: ReadonlyMap<string, string>;
 }
 
 export function buildSpaceVisibility(input: {
@@ -149,22 +160,8 @@ export function buildSpaceVisibility(input: {
   const { current, scratchProjectKeys, pending } = input;
   const lookups = new Map<EnvironmentId, EnvironmentLookup>();
   for (const [environmentId, snapshot] of input.snapshots) {
-    const first = spacesBySortKey(snapshot)[0];
-    if (!first) continue;
-    const nameKeyById = new Map(snapshot.spaces.map((s) => [s.id, spaceNameKey(s.name)]));
-    const entries = <T extends { readonly spaceId: SpaceId }>(
-      rows: readonly T[],
-      id: (row: T) => string,
-    ) =>
-      rows.flatMap((row): Array<[string, string]> => {
-        const nameKey = nameKeyById.get(row.spaceId);
-        return nameKey === undefined ? [] : [[id(row), nameKey]];
-      });
-    lookups.set(environmentId, {
-      defaultKey: spaceNameKey(first.name),
-      projects: new Map(entries(snapshot.projects, (row) => row.projectId)),
-      threads: new Map(entries(snapshot.threads, (row) => row.threadId)),
-    });
+    const lookup = environmentLookup(snapshot);
+    if (lookup !== null) lookups.set(environmentId, lookup);
   }
 
   const projectSpaceKey = (environmentId: EnvironmentId, projectId: ProjectId) => {

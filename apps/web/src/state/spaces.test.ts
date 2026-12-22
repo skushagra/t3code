@@ -21,6 +21,7 @@ function snapshot(projects: ReadonlyArray<readonly [ProjectId, SpaceId]>): Space
   });
   return {
     spaces: [space(WORK, "Work", 1), space(PERSONAL, "Personal", 0)],
+    defaultSpaceId: PERSONAL,
     projects: projects.map(([projectId, spaceId]) => ({ projectId, spaceId })),
     threads: [],
   };
@@ -78,8 +79,8 @@ describe("createSpaceAtoms", () => {
     registry.set(spacesLive(LOCAL), AsyncResult.success(snapshot([[PROJECT, WORK]])));
     expect(registry.get(spaces.pendingSpaceAssignmentsAtom).projects.size).toBe(0);
 
-    // Another client or an agent moves it back.
-    registry.set(spacesLive(LOCAL), AsyncResult.success(snapshot([[PROJECT, PERSONAL]])));
+    // Another client or an agent moves it back to the default, which drops its row.
+    registry.set(spacesLive(LOCAL), AsyncResult.success(snapshot([])));
     expect(visibility().projectSpaceKey(LOCAL, PROJECT)).toBe("personal");
 
     expect([...registry.get(spaces.spaceSnapshotsAtom).keys()]).toEqual([LOCAL]);
@@ -88,10 +89,10 @@ describe("createSpaceAtoms", () => {
 
   it("clearing a mark leaves a newer mark for the same item alone", () => {
     const { spaces, registry } = setup();
-    spaces.markPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "personal");
-    spaces.clearPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "work");
-    expect(registry.get(spaces.pendingSpaceAssignmentsAtom).projects.size).toBe(1);
+    spaces.markPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "work");
     spaces.clearPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "personal");
+    expect(registry.get(spaces.pendingSpaceAssignmentsAtom).projects.size).toBe(1);
+    spaces.clearPendingSpaceAssignment(registry, "project", `${LOCAL}:${PROJECT}`, "work");
     expect(registry.get(spaces.pendingSpaceAssignmentsAtom).projects.size).toBe(0);
   });
 

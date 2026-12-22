@@ -80,6 +80,7 @@ const ProjectListTool = Tool.make("t3_project_list", {
     projects: Schema.Array(ProjectWithSpace),
     nextCursor: Schema.NullOr(NonNegativeInt),
   }),
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
@@ -91,6 +92,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
     projectId: ProjectId,
   }),
   success: ProjectWithSpace,
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);

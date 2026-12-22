@@ -2753,31 +2753,31 @@ const WsSpacesCreateRpc = Rpc.make(WS_METHODS.spacesCreate, {
 
 const WsSpacesRenameRpc = Rpc.make(WS_METHODS.spacesRename, {
   payload: SpaceRenameInput,
-  success: SpaceSnapshot,
+  success: Schema.Void,
   error: SpaceRpcError,
 });
 
 const WsSpacesReorderRpc = Rpc.make(WS_METHODS.spacesReorder, {
   payload: SpaceReorderInput,
-  success: SpaceSnapshot,
+  success: Schema.Void,
   error: SpaceRpcError,
 });
 
 const WsSpacesDeleteRpc = Rpc.make(WS_METHODS.spacesDelete, {
   payload: SpaceDeleteInput,
-  success: SpaceSnapshot,
+  success: Schema.Void,
   error: SpaceRpcError,
 });
 
 const WsSpacesAssignProjectsRpc = Rpc.make(WS_METHODS.spacesAssignProjects, {
   payload: SpaceAssignProjectsInput,
-  success: SpaceSnapshot,
+  success: Schema.Void,
   error: SpaceRpcError,
 });
 
 const WsSpacesAssignThreadsRpc = Rpc.make(WS_METHODS.spacesAssignThreads, {
   payload: SpaceAssignThreadsInput,
-  success: SpaceSnapshot,
+  success: Schema.Void,
   error: SpaceRpcError,
 });
 
