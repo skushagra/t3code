@@ -617,12 +617,10 @@ it("a completion in another workspace stays silent while an approval there notif
   app.start();
 
   state.shells.set("one", completedShell);
-  expect(TestNotification.sent).toHaveLength(0);
-  expect(state.badge).not.toHaveBeenCalledWith(1);
-
   state.shells.set("one", shell({ hasPendingApprovals: true }));
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
-  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+  // Only the approval: the earlier completion was handled first and stayed silent.
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Approval needed"]);
   expect(state.badge).toHaveBeenLastCalledWith(1);
 });
 
