@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { FileContents, SupportedLanguages } from "@pierre/diffs";
 import { Editor, type EditorFactory } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
+import { suggestScratchpadSavePath } from "@t3tools/client-runtime/scratchpad";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -19,6 +20,7 @@ import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SCRATCHPAD_LANGUAGES, scratchpadLanguage } from "./scratchpadLanguages";
+import { ScratchpadSaveAsDialog } from "./ScratchpadSaveAsDialog";
 import { type ScratchpadController, useScratchpadController } from "./useScratchpadController";
 
 const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
@@ -39,7 +41,6 @@ export interface ScratchpadPanelProps {
   readonly threadTitle: string;
   /** Where "Save as…" suggests saving; the home folder when null. */
   readonly projectRoot: string | null;
-  readonly onSaveAs?: () => void;
 }
 
 /** The chat's pad, beside the chat. */
@@ -47,14 +48,33 @@ export default function ScratchpadPanel(props: ScratchpadPanelProps) {
   const canWrite = useAtomValue(
     serverEnvironment.writeScratchpad.permissionAtom(props.environmentId),
   );
+  const canSaveAs = useAtomValue(
+    serverEnvironment.saveScratchpadAs.permissionAtom(props.environmentId),
+  );
   const pad = useScratchpadController(props);
+  const chatKey = `${props.environmentId}:${props.threadId}`;
+  // Holds the chat the dialog was opened in, so switching chats never saves into another's pad.
+  const [saveAsChat, setSaveAsChat] = useState<string | null>(null);
   return (
     <DiffWorkerPoolProvider>
       <ScratchpadView
         pad={pad}
         canWrite={canWrite}
-        chatKey={`${props.environmentId}:${props.threadId}`}
-        {...(props.onSaveAs === undefined ? {} : { onSaveAs: props.onSaveAs })}
+        chatKey={chatKey}
+        {...(canSaveAs ? { onSaveAs: () => setSaveAsChat(chatKey) } : {})}
+      />
+      <ScratchpadSaveAsDialog
+        open={saveAsChat === chatKey}
+        onOpenChange={(open) => setSaveAsChat(open ? chatKey : null)}
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        defaultPath={suggestScratchpadSavePath({
+          lastPath: pad.savePath,
+          projectRoot: props.projectRoot,
+          title: props.threadTitle,
+          extension: scratchpadLanguage(pad.language).extension,
+        })}
+        editorText={pad.text}
       />
     </DiffWorkerPoolProvider>
   );
