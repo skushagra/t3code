@@ -333,3 +333,17 @@ export function planSpaceDelete(
   }
   return { deletes, missingEnvironmentIds };
 }
+
+/** The key `step` places from `currentKey` in `keys`, wrapping around; null when there is no other space. */
+export function cycleSpaceKey(
+  keys: readonly string[],
+  currentKey: string | null,
+  step: 1 | -1,
+): string | null {
+  if (keys.length === 0) return null;
+  const index = currentKey === null ? -1 : keys.indexOf(currentKey);
+  const next =
+    index === -1 ? (step === 1 ? 0 : keys.length - 1) : (index + step + keys.length) % keys.length;
+  const key = keys[next] ?? null;
+  return key === currentKey ? null : key;
+}

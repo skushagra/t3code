@@ -2,7 +2,11 @@ import { APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  SPACE_SWITCH_KEYBINDING_COMMANDS,
+  type KeybindingCommand,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
@@ -74,6 +78,9 @@ const MAIN_WINDOW_COMMANDS = [
   "chat.newLocal",
   "chat.newWithoutProject",
   "usage.open",
+  "space.next",
+  "space.previous",
+  ...SPACE_SWITCH_KEYBINDING_COMMANDS,
 ] as const satisfies ReadonlyArray<KeybindingCommand>;
 
 /**

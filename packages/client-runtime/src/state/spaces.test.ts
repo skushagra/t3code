@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildSpaceVisibility,
   countBlockedBySpace,
+  cycleSpaceKey,
   filterGroupsToSpace,
   listSwitcherSpaces,
   planProjectSpaceMove,
@@ -279,5 +280,22 @@ describe("filterGroupsToSpace", () => {
     const hidden = { memberProjectRefs: [ref("p-work")] };
     const scratch = { isScratch: true, memberProjectRefs: [] };
     expect(filterGroupsToSpace([mixed, hidden, scratch], visibility)).toEqual([mixed, scratch]);
+  });
+});
+
+describe("cycleSpaceKey", () => {
+  const keys = ["a", "b", "c"];
+  it("wraps in both directions", () => {
+    expect(cycleSpaceKey(keys, "c", 1)).toBe("a");
+    expect(cycleSpaceKey(keys, "a", -1)).toBe("c");
+    expect(cycleSpaceKey(keys, "a", 1)).toBe("b");
+  });
+  it("enters the list when the current space is unknown", () => {
+    expect(cycleSpaceKey(keys, null, 1)).toBe("a");
+    expect(cycleSpaceKey(keys, "gone", -1)).toBe("c");
+  });
+  it("has nowhere to go with one or no space", () => {
+    expect(cycleSpaceKey(["a"], "a", 1)).toBeNull();
+    expect(cycleSpaceKey([], null, 1)).toBeNull();
   });
 });

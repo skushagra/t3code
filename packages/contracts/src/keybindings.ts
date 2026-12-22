@@ -20,6 +20,18 @@ export const THREAD_JUMP_KEYBINDING_COMMANDS = [
 ] as const;
 export type ThreadJumpKeybindingCommand = (typeof THREAD_JUMP_KEYBINDING_COMMANDS)[number];
 
+export const SPACE_SWITCH_KEYBINDING_COMMANDS = [
+  "space.switch.1",
+  "space.switch.2",
+  "space.switch.3",
+  "space.switch.4",
+  "space.switch.5",
+  "space.switch.6",
+  "space.switch.7",
+  "space.switch.8",
+  "space.switch.9",
+] as const;
+
 export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
   "modelPicker.jump.1",
   "modelPicker.jump.2",
@@ -93,6 +105,9 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "filePicker.toggle",
   "projectSearch.toggle",
   "usage.open",
+  "space.next",
+  "space.previous",
+  ...SPACE_SWITCH_KEYBINDING_COMMANDS,
   "theme.select",
   "appearance.cycle",
   "themeEditor.toggle",
