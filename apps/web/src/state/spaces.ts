@@ -139,7 +139,7 @@ export function createSpaceAtoms(input: {
 
   // Once the snapshot records a mark, the mark goes: kept, it would hide a later move made
   // elsewhere. A registry subscription does this so it never waits on a mounted reader.
-  // `fresh` is a local change: another mark may sit on a space still being created.
+  // `fresh` skips the "no such space" drop: a mark just set may name a space still being created.
   function prunePending(registry: AtomRegistry.AtomRegistry, fresh = false): void {
     const pending = registry.get(pendingSpaceAssignmentsAtom);
     const next = withoutRecordedAssignments(pending, registry.get(spaceSnapshotsAtom), {

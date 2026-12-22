@@ -20,7 +20,7 @@ function snapshot(projects: ReadonlyArray<readonly [ProjectId, SpaceId]>): Space
     updatedAt: "2026-12-22T00:00:00.000Z",
   });
   return {
-    spaces: [space(PERSONAL, "Personal", 0), space(WORK, "Work", 1)],
+    spaces: [space(WORK, "Work", 1), space(PERSONAL, "Personal", 0)],
     projects: projects.map(([projectId, spaceId]) => ({ projectId, spaceId })),
     threads: [],
   };

@@ -124,6 +124,8 @@ describe("new items join the current workspace", () => {
     expect(pendingSize(t)).toBe(1);
     await done;
     expect(t.created).toEqual(["Work"]);
+    // A success is left for the snapshot prune; clearing it would flash the default workspace.
+    expect(pendingSize(t)).toBe(1);
   });
 
   it("a scratch chat is marked before its send and unmarked on cancel", () => {

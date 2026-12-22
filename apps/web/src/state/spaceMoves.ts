@@ -75,7 +75,10 @@ interface SpaceMoveDeps {
   readonly currentSpace: (registry: AtomRegistry.AtomRegistry) => SwitcherSpace | null;
 }
 
-async function reportFirstFailure(results: readonly AtomCommandResult<unknown, unknown>[]) {
+async function reportFirstFailure(
+  results: readonly AtomCommandResult<unknown, unknown>[],
+  kind: "move" | "add" = "move",
+) {
   const failed = results.find(
     (result) => result._tag === "Failure" && !isAtomCommandInterrupted(result),
   );
@@ -83,7 +86,8 @@ async function reportFirstFailure(results: readonly AtomCommandResult<unknown, u
   const m = await getMessages();
   toastManager.add({
     type: "error",
-    title: m(msg("Could not move to workspace")),
+    title:
+      kind === "add" ? m(msg("Could not add to workspace")) : m(msg("Could not move to workspace")),
     description: atomCommandFailureMessage(failed, m),
   });
 }
@@ -99,6 +103,7 @@ export function createSpaceMoves(deps: SpaceMoveDeps) {
     registry: AtomRegistry.AtomRegistry,
     members: readonly ScopedProjectRef[],
     targetName: string,
+    failureKind: "move" | "add" = "move",
   ): Promise<void> {
     const { assignments, missingEnvironmentIds } = planProjectSpaceMove({
       members,
@@ -157,7 +162,7 @@ export function createSpaceMoves(deps: SpaceMoveDeps) {
     assigned.forEach((result, index) => {
       if (result._tag === "Failure") clearEnvironmentMarks(toAssign[index]!.environmentId);
     });
-    await reportFirstFailure([...created, ...assigned]);
+    await reportFirstFailure([...created, ...assigned], failureKind);
   }
 
   /** A scratch chat's workspace belongs to its whole lineage, so the root thread is assigned. */
@@ -198,7 +203,7 @@ export function createSpaceMoves(deps: SpaceMoveDeps) {
     if (current === null || !registry.get(deps.snapshotsAtom).has(ref.environmentId)) {
       return Promise.resolve();
     }
-    return moveProjectGroupToSpace(registry, [ref], current.name);
+    return moveProjectGroupToSpace(registry, [ref], current.name, "add");
   }
 
   /**
@@ -234,7 +239,7 @@ export function createSpaceMoves(deps: SpaceMoveDeps) {
           );
           if (created._tag !== "Success") {
             clear();
-            await reportFirstFailure([created]);
+            await reportFirstFailure([created], "add");
             return;
           }
           spaceId = created.value.id;
@@ -246,7 +251,7 @@ export function createSpaceMoves(deps: SpaceMoveDeps) {
           { label: "space assign threads" },
         );
         if (assigned._tag === "Failure") clear();
-        await reportFirstFailure([assigned]);
+        await reportFirstFailure([assigned], "add");
       },
     };
   }

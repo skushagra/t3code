@@ -9104,6 +9104,7 @@
   "19002185afc9bed1": "Publishing repository",
   "a77f3a8c8a54e566": "Preparing pull request thread",
   "6953a8c124f37969": "Could not move to workspace",
+  "cc947a9d06a6da7a": "Could not add to workspace",
   "516ba3b741c07f77": "Invalid terminal launch input",
   "49413c094f376c9d": "This environment could not report usage.",
   "78a3c5c5e2ef4710": "This connection cannot change threads or projects.",
