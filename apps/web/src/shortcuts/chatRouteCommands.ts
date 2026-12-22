@@ -26,7 +26,7 @@ import {
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
-import { filterGroupsToSpace } from "../components/CommandPaletteLookups";
+import { filterGroupsToSpace } from "@t3tools/client-runtime/state/spaces";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   buildSidebarProjectSnapshots,

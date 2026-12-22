@@ -316,6 +316,15 @@ export function assignProjectsToEnvironments(
   return assignment;
 }
 
+export function countProjectsByEnvironment(
+  projects: ReadonlyArray<Pick<AssignableProject, "environmentId">>,
+): Map<EnvironmentId, number> {
+  const counts = new Map<EnvironmentId, number>();
+  for (const project of projects)
+    counts.set(project.environmentId, (counts.get(project.environmentId) ?? 0) + 1);
+  return counts;
+}
+
 /**
  * The reads a list across environments makes, each project
  * on its one environment. An environment that reads all its projects asks for all of them; one
@@ -339,16 +348,11 @@ export function pullRequestProjectQueries(
     hostAvailability,
     unreachableEnvironmentIds,
   );
-  const totals = new Map<EnvironmentId, number>();
-  if (totalProjectCountByEnvironment === undefined)
-    for (const project of projects)
-      totals.set(project.environmentId, (totals.get(project.environmentId) ?? 0) + 1);
-  const totalFor = (environmentId: EnvironmentId) =>
-    (totalProjectCountByEnvironment ?? totals).get(environmentId);
+  const totals = totalProjectCountByEnvironment ?? countProjectsByEnvironment(projects);
   return environmentIds.flatMap((environmentId) => {
     const projectIds = assignment.get(environmentId);
     if (projectIds === undefined) return [];
-    if (projectIds.length === totalFor(environmentId)) return [{ environmentId }];
+    if (projectIds.length === totals.get(environmentId)) return [{ environmentId }];
     const queries: Array<{ environmentId: EnvironmentId; projectIds: ReadonlyArray<ProjectId> }> =
       [];
     for (let offset = 0; offset < projectIds.length; offset += PULL_REQUEST_LIST_PROJECT_LIMIT) {

@@ -202,6 +202,28 @@ export function buildSpaceVisibility(input: {
     isThreadVisible: (thread) => matches(threadSpaceKey(thread)),
   };
 }
+/**
+ * A group spans environments, so any visible member keeps it. Scratch groups carry no space of
+ * their own; their threads are filtered individually.
+ */
+export function filterGroupsToSpace<
+  T extends {
+    readonly isScratch?: boolean;
+    readonly memberProjectRefs: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+    }>;
+  },
+>(groups: ReadonlyArray<T>, visibility: SpaceVisibility): T[] {
+  return groups.filter(
+    (group) =>
+      group.isScratch === true ||
+      group.memberProjectRefs.some((ref) =>
+        visibility.isProjectVisible(ref.environmentId, ref.projectId),
+      ),
+  );
+}
+
 /** The projects in the current workspace, or all of them when none is live there. */
 export function preferVisibleProjects<
   T extends {

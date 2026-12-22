@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildSpaceVisibility,
   countBlockedBySpace,
+  filterGroupsToSpace,
   listSwitcherSpaces,
   planProjectSpaceMove,
   planSpaceDelete,
@@ -248,5 +249,35 @@ describe("withoutRecordedAssignments", () => {
     const pending = pendingOf([[`${envB}:p1`, "gone"]]);
     const snapshots: SpaceSnapshots = new Map([[envA, snapshot([personal])]]);
     expect(withoutRecordedAssignments(pending, snapshots)).toBe(pending);
+  });
+});
+
+describe("filterGroupsToSpace", () => {
+  const visibility = buildSpaceVisibility({
+    snapshots: new Map([
+      [
+        envA,
+        snapshot(
+          [personal, work],
+          [
+            ["p-personal", personal.id],
+            ["p-work", work.id],
+          ],
+        ),
+      ],
+    ]),
+    current: currentOf(new Map([[envA, snapshot([personal, work])]]), "personal"),
+    scratchProjectKeys: new Set(),
+  });
+  const ref = (projectId: string) => ({
+    environmentId: envA,
+    projectId: ProjectId.make(projectId),
+  });
+
+  it("keeps a group with any visible member, keeps scratch, drops a fully hidden group", () => {
+    const mixed = { memberProjectRefs: [ref("p-work"), ref("p-personal")] };
+    const hidden = { memberProjectRefs: [ref("p-work")] };
+    const scratch = { isScratch: true, memberProjectRefs: [] };
+    expect(filterGroupsToSpace([mixed, hidden, scratch], visibility)).toEqual([mixed, scratch]);
   });
 });

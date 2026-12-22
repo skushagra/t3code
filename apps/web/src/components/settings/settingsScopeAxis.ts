@@ -1,6 +1,5 @@
-import type { SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
+import { filterGroupsToSpace, type SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
 import { fileDisplayName } from "@t3tools/shared/path";
-import { filterGroupsToSpace } from "../CommandPaletteLookups";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { EnvironmentPresentation } from "../../state/environments";
 import type { ResolvedSettingsScope, SettingsScopeSearch } from "./settingsScope";

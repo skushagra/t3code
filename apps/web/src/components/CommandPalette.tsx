@@ -138,6 +138,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
 import { assignNewProjectToCurrentSpace, moveProjectGroupToSpace } from "../state/spaceMoves";
+import { filterGroupsToSpace } from "@t3tools/client-runtime/state/spaces";
 import { switchToSpaceKey, useOperableSpaceEnvironmentIds, useSpaceState } from "../state/spaces";
 import { openSpaceManageDialog } from "./spaces/spaceManageDialogStore";
 import { threadEnvironment } from "../state/threads";
@@ -262,7 +263,6 @@ import {
   useEnvironmentLookups,
   useProjectLookups,
   useAllSortedProjectGroups,
-  filterGroupsToSpace,
 } from "./CommandPaletteLookups";
 import {
   buildNewThreadInProjectItems,

@@ -3,10 +3,9 @@ import {
   type ClientSettings,
   type EnvironmentId,
   type EnvironmentMachineKind,
-  type ProjectId,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import type { SpaceVisibility } from "@t3tools/client-runtime/state/spaces";
+import { filterGroupsToSpace } from "@t3tools/client-runtime/state/spaces";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 
@@ -119,28 +118,6 @@ export const selectCommandPaletteClientSettings = (settings: ClientSettings) => 
   sidebarProjectSortOrder: settings.sidebarProjectSortOrder,
   sidebarThreadSortOrder: settings.sidebarThreadSortOrder,
 });
-
-/**
- * A group spans environments, so any visible member keeps it. Scratch groups carry no space of
- * their own; their threads are filtered individually.
- */
-export function filterGroupsToSpace<
-  T extends {
-    readonly isScratch?: boolean;
-    readonly memberProjectRefs: ReadonlyArray<{
-      readonly environmentId: EnvironmentId;
-      readonly projectId: ProjectId;
-    }>;
-  },
->(groups: ReadonlyArray<T>, visibility: SpaceVisibility): T[] {
-  return groups.filter(
-    (group) =>
-      group.isScratch === true ||
-      group.memberProjectRefs.some((ref) =>
-        visibility.isProjectVisible(ref.environmentId, ref.projectId),
-      ),
-  );
-}
 
 /** Every project group, whatever its workspace. */
 export function useAllSortedProjectGroups(

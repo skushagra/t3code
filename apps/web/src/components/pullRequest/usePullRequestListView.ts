@@ -3,6 +3,7 @@ import {
   pullRequestProjectRefKey,
   type EnvironmentPullRequestEntry,
   type MergedPullRequestList,
+  countProjectsByEnvironment,
   pullRequestProjectQueries,
   type PullRequestHostAvailability,
 } from "@t3tools/client-runtime/pull-request-list-merge";
@@ -144,12 +145,7 @@ export function usePullRequestScope(
       UNREACHABLE_PHASES.has(environment.connection.phase) ? [environment.environmentId] : [],
     ),
   );
-  const totalProjectCounts = new Map<EnvironmentId, number>();
-  for (const project of projects)
-    totalProjectCounts.set(
-      project.environmentId,
-      (totalProjectCounts.get(project.environmentId) ?? 0) + 1,
-    );
+  const totalProjectCounts = countProjectsByEnvironment(projects);
   const queriesFor = (
     availability?: PullRequestHostAvailability,
   ): ReadonlyArray<{
