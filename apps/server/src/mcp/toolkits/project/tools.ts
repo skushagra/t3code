@@ -17,6 +17,8 @@ import {
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectId,
+  SpaceId,
+  SpaceName,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -44,7 +46,14 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import * as SpaceService from "../../../spaces/SpaceService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+// Optional because a linked older server omits it.
+const ProjectWithSpace = Schema.Struct({
+  ...Project.fields,
+  space: Schema.optional(Schema.Struct({ id: SpaceId, name: SpaceName })),
+});
 
 const shared = {
   success: Project,
@@ -56,6 +65,7 @@ const shared = {
     ProjectService.ProjectService,
     ServerSettings.ServerSettingsService,
     SecureRandom.SecureRandom,
+    SpaceService.SpaceService,
   ],
 };
 const ProjectListTool = Tool.make("t3_project_list", {
@@ -67,7 +77,7 @@ const ProjectListTool = Tool.make("t3_project_list", {
     limit: Schema.optional(clampedPositiveInt(100)),
   }),
   success: Schema.Struct({
-    projects: Schema.Array(Project),
+    projects: Schema.Array(ProjectWithSpace),
     nextCursor: Schema.NullOr(NonNegativeInt),
   }),
 })
@@ -80,6 +90,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
   }),
+  success: ProjectWithSpace,
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
@@ -104,7 +115,13 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
+    space: Schema.optional(
+      Schema.String.annotate({
+        description: "Workspace id or exact name to move this project into.",
+      }),
+    ),
   }),
+  success: ProjectWithSpace,
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,

@@ -1620,6 +1620,75 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "space-list": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Listed workspaces ${{ count }} time`,
+                other: part`Listed workspaces ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to list workspaces ${{ count }} time`,
+                other: part`Tried to list workspaces ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "space-save": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Saved a workspace ${{ count }} time`,
+                other: part`Saved workspaces ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to save a workspace ${{ count }} time`,
+                other: part`Tried to save workspaces ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "space-delete": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Deleted a workspace ${{ count }} time`,
+                other: part`Deleted workspaces ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to delete a workspace ${{ count }} time`,
+                other: part`Tried to delete workspaces ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "widget-list": {
       const count = selected.length;
       label = done

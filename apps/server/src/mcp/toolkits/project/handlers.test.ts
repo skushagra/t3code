@@ -31,6 +31,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
+import * as SpaceService from "../../../spaces/SpaceService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -1081,4 +1082,60 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
     }),
   ),
+);
+
+it.effect("t3_project_update moves a project into a workspace by exact name", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { projectId, built, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+      });
+      const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
+      const work = yield* spaces.create({ name: "Work" });
+      const personal = (yield* spaces.snapshot()).spaces[0]!;
+
+      const read = yield* call("t3_project_read", { projectId });
+      expect(read.at(-1)?.result).toMatchObject({ space: { id: personal.id, name: "Personal" } });
+
+      const moved = yield* call("t3_project_update", { projectId, space: " work " });
+      expect(moved.at(-1)?.result).toMatchObject({
+        id: projectId,
+        space: { id: work.id, name: "Work" },
+      });
+      expect((yield* spaces.snapshot()).projects).toEqual([{ projectId, spaceId: work.id }]);
+
+      const listed = yield* call("t3_project_list", {});
+      expect(listed.at(-1)?.result).toMatchObject({
+        projects: [{ id: projectId, space: { id: work.id, name: "Work" } }],
+      });
+
+      const renamed = yield* call("t3_project_update", { projectId, title: "Renamed" });
+      expect(renamed.at(-1)?.result).toMatchObject({
+        title: "Renamed",
+        space: { id: work.id },
+      });
+    }),
+  ),
+);
+
+it.effect(
+  "t3_project_update refuses an unknown or over-long workspace before changing anything",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { projectId, built, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: [],
+        });
+        const spaces = yield* SpaceService.SpaceService.pipe(Effect.provideContext(built));
+        for (const space of ["Nowhere", "x".repeat(65), "   "]) {
+          const refused = yield* call("t3_project_update", { projectId, title: "Changed", space });
+          expect(refused.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+        }
+        expect((yield* spaces.snapshot()).projects).toEqual([]);
+        const read = yield* call("t3_project_read", { projectId });
+        expect(read.at(-1)?.result).toMatchObject({ title: "client-target" });
+      }),
+    ),
 );

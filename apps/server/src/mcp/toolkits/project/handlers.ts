@@ -51,6 +51,7 @@ import {
   refuseAgentModePick,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
+import * as SpaceService from "../../../spaces/SpaceService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
@@ -65,6 +66,7 @@ import {
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
+import { resolveSpace, spaceFailure } from "../space/handlers.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -223,6 +225,22 @@ const withSavedProjectSettings = Effect.gen(function* () {
           : null,
       scripts: resolveProjectScripts(settings, project),
       autoPull: resolved.settings.defaultAutoPull,
+    };
+  };
+});
+
+/** A project with no assignment, or one pointing at a deleted workspace, is in the first. */
+const withProjectSpace = Effect.gen(function* () {
+  const spaces = yield* SpaceService.SpaceService;
+  const snapshot = yield* spaces.snapshot().pipe(Effect.mapError(spaceFailure));
+  const assigned = new Map(snapshot.projects.map((entry) => [entry.projectId, entry.spaceId]));
+  return <P extends { readonly id: ProjectRecord["id"] }>(project: P) => {
+    const space =
+      snapshot.spaces.find((candidate) => candidate.id === assigned.get(project.id)) ??
+      snapshot.spaces[0];
+    return {
+      ...project,
+      ...(space === undefined ? {} : { space: { id: space.id, name: space.name } }),
     };
   };
 });
@@ -888,7 +906,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const page = yield* projects
         .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
         .pipe(Effect.mapError(unavailable));
-      return { ...page, projects: page.projects.map(yield* withSavedProjectSettings) };
+      const withSettings = yield* withSavedProjectSettings;
+      const withSpace = yield* withProjectSpace;
+      return {
+        ...page,
+        projects: page.projects.map((project) => withSpace(withSettings(project))),
+      };
     }),
   ),
   t3_project_read: McpToolAccess.reads((input) =>
@@ -900,7 +923,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "The project was not found.",
         });
-      return (yield* withSavedProjectSettings)(result.value);
+      const withSettings = yield* withSavedProjectSettings;
+      return (yield* withProjectSpace)(withSettings(result.value));
     }),
   ),
   t3_project_create: McpToolAccess.writesEnvironment(
@@ -964,13 +988,40 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // registered workspace is still refused.
     { linkedCallers: "allowed" },
   ),
-  t3_project_update: McpToolAccess.writesEnvironment((input) =>
+  t3_project_update: McpToolAccess.writesEnvironment(({ space, ...input }) =>
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
-      const updated = yield* projects
-        .update({ ...input, commandId: yield* newCommandId() })
-        .pipe(Effect.mapError(projectFailure));
-      return (yield* withSavedProjectSettings)(updated);
+      const spaces = yield* SpaceService.SpaceService;
+      // Resolved first, so a bad workspace refuses the whole call before anything changes.
+      const target = space === undefined ? undefined : yield* resolveSpace(space, "space");
+      const { projectId, ...changes } = input;
+      const updated =
+        Object.keys(changes).length === 0 && target !== undefined
+          ? yield* projects.getById(projectId).pipe(
+              Effect.mapError(unavailable),
+              Effect.flatMap(
+                Option.match({
+                  onNone: () =>
+                    Effect.fail(
+                      new OrchestratorMcpFailure({
+                        code: "invalid_request",
+                        message: "The project was not found.",
+                      }),
+                    ),
+                  onSome: Effect.succeed,
+                }),
+              ),
+            )
+          : yield* projects
+              .update({ ...input, commandId: yield* newCommandId() })
+              .pipe(Effect.mapError(projectFailure));
+      if (target !== undefined) {
+        yield* spaces
+          .assignProjects({ spaceId: target.id, projectIds: [projectId] })
+          .pipe(Effect.mapError(spaceFailure));
+      }
+      const withSettings = yield* withSavedProjectSettings;
+      return (yield* withProjectSpace)(withSettings(updated));
     }),
   ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>

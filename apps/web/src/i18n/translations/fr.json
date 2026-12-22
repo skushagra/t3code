@@ -24068,5 +24068,65 @@
   "9f174fbe3b805ab3": "Move project to workspace…",
   "63db782c43e404e6": "Next workspace",
   "28051d13f86562db": "Previous workspace",
-  "9a3f54c0b4137918": ["Switch to workspace ", ["n"]]
+  "9a3f54c0b4137918": ["Switch to workspace ", ["n"]],
+  "0345ae03772ff530": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listed workspaces ", ["count"], " time"],
+        "other": ["Listed workspaces ", ["count"], " times"]
+      }
+    ]
+  ],
+  "636af2385b9f4adf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to list workspaces ", ["count"], " time"],
+        "other": ["Tried to list workspaces ", ["count"], " times"]
+      }
+    ]
+  ],
+  "4bb38bf776c7aa41": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Saved a workspace ", ["count"], " time"],
+        "other": ["Saved workspaces ", ["count"], " times"]
+      }
+    ]
+  ],
+  "c0f45cad5f8f2ad7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to save a workspace ", ["count"], " time"],
+        "other": ["Tried to save workspaces ", ["count"], " times"]
+      }
+    ]
+  ],
+  "62ad212338a3086b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Deleted a workspace ", ["count"], " time"],
+        "other": ["Deleted workspaces ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a5e8894bf2d8aa98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to delete a workspace ", ["count"], " time"],
+        "other": ["Tried to delete workspaces ", ["count"], " times"]
+      }
+    ]
+  ]
 }
