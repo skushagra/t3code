@@ -29,6 +29,27 @@ const toFailure = (error: ScratchpadError) => {
   }
 };
 
+const READ_MAX_LINES = 2000;
+const READ_MAX_CHARACTERS = 100_000;
+
+/** A read without line bounds stops within both limits, so a large pad cannot flood the agent. */
+const leadingPart = (content: string, lines: ReadonlyArray<string>) => {
+  let count = 0;
+  let length = 0;
+  for (const line of lines) {
+    const next = length + (count === 0 ? 0 : 1) + line.length;
+    if (count === READ_MAX_LINES || next > READ_MAX_CHARACTERS) break;
+    length = next;
+    count += 1;
+  }
+  if (count === lines.length) return content;
+  const [text, shown] =
+    count === 0
+      ? [content.slice(0, READ_MAX_CHARACTERS), "the start of line 1"]
+      : [lines.slice(0, count).join("\n"), `lines 1-${count}`];
+  return `${text}\n\n[Showing ${shown} of ${lines.length}. Pass startLine and endLine to read the rest.]`;
+};
+
 const callerThreadId = (operation: string) =>
   McpInvocationContext.McpInvocationContext.pipe(
     Effect.flatMap((scope) => McpInvocationContext.requireThreadScope(scope, operation)),
@@ -44,7 +65,10 @@ const handlers = {
       if (!state.agentAccess) return yield* notShared();
       const lines = state.content.split("\n");
       return {
-        content: lines.slice((startLine ?? 1) - 1, endLine).join("\n"),
+        content:
+          startLine === undefined && endLine === undefined
+            ? leadingPart(state.content, lines)
+            : lines.slice((startLine ?? 1) - 1, endLine).join("\n"),
         revision: state.revision,
         language: state.language,
         totalLines: lines.length,

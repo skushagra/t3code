@@ -126,6 +126,41 @@ it.effect(
     ),
 );
 
+it.effect(
+  "read without line bounds returns at most 2000 lines and 100,000 characters, and says how to read the rest",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { call, pads, share } = yield* harness();
+        yield* share;
+        const read = (content: string) =>
+          Effect.gen(function* () {
+            yield* pads.writeAsUser({ threadId, content, baseRevision: "" });
+            return yield* call("t3_scratchpad_read", {});
+          });
+        const rest = "Pass startLine and endLine to read the rest.";
+        const many = Array.from({ length: 2500 }, (_, index) => `line ${index + 1}`);
+        expect(yield* read(many.join("\n"))).toMatchObject({
+          content: `${many.slice(0, 2000).join("\n")}\n\n[Showing lines 1-2000 of 2500. ${rest}]`,
+          totalLines: 2500,
+        });
+        // 20 of these lines and their newlines come to 99,999 characters.
+        const wide = Array.from({ length: 30 }, () => "x".repeat(4999));
+        expect(yield* read(wide.join("\n"))).toMatchObject({
+          content: `${wide.slice(0, 20).join("\n")}\n\n[Showing lines 1-20 of 30. ${rest}]`,
+          totalLines: 30,
+        });
+        const long = "y".repeat(150_000);
+        expect(yield* read(long)).toMatchObject({
+          content: `${"y".repeat(100_000)}\n\n[Showing the start of line 1 of 1. ${rest}]`,
+        });
+        expect(yield* call("t3_scratchpad_read", { startLine: 1 })).toMatchObject({
+          content: long,
+        });
+      }),
+    ),
+);
+
 it.effect("replace without expectedRevision fails with the read-first message", () =>
   Effect.scoped(
     Effect.gen(function* () {
