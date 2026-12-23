@@ -136,64 +136,70 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-3 py-1.5">
-        <div className="w-36 shrink-0">
-          <Select
-            value={lang}
-            items={languages}
-            disabled={locked}
-            onValueChange={(value: string | null) => {
-              if (value) pad.setLanguage(value);
-            }}
-          >
-            <SelectTrigger size="xs" aria-label={gt`Language`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {languages.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {entry.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+      {/* One row at the default 540 px panel: the label shrinks first, then the buttons wrap. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-2 py-1.5">
+        <div className="flex min-w-48 flex-1 basis-0 items-center gap-2">
+          <div className="w-24 shrink-0">
+            <Select
+              value={lang}
+              items={languages}
+              disabled={locked}
+              onValueChange={(value: string | null) => {
+                if (value) pad.setLanguage(value);
+              }}
+            >
+              <SelectTrigger size="xs" className="min-w-0" aria-label={gt`Language`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {languages.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          <label className="flex min-w-0 items-center gap-1.5 text-xs">
+            <Switch
+              size="sm"
+              checked={pad.agentAccess}
+              disabled={locked}
+              onCheckedChange={(checked) => pad.setAgentAccess(checked)}
+            />
+            <span className="truncate">
+              <T>Share with agent</T>
+            </span>
+          </label>
         </div>
-        <label className="flex items-center gap-1.5 text-xs">
-          <Switch
-            size="sm"
-            checked={pad.agentAccess}
-            disabled={locked}
-            onCheckedChange={(checked) => pad.setAgentAccess(checked)}
-          />
-          <T>Share with agent</T>
-        </label>
-        <span className="min-w-0 flex-1" />
-        {pad.saveState === "unsaved" ? (
-          <span role="status" className="text-xs text-muted-foreground">
-            <T>Not saved</T>
-          </span>
-        ) : null}
-        {pad.hasPrevious ? (
-          <Button size="xs" variant="ghost" disabled={!replaceable} onClick={restore}>
-            <T>Restore previous version</T>
+        <div className="flex items-center gap-1 whitespace-nowrap">
+          {pad.saveState === "unsaved" ? (
+            <span role="status" className="px-1 text-xs text-muted-foreground">
+              <T>Not saved</T>
+            </span>
+          ) : null}
+          {pad.hasPrevious ? (
+            <Button size="xs" variant="ghost" disabled={!replaceable} onClick={restore}>
+              <T>Restore previous version</T>
+            </Button>
+          ) : null}
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={!replaceable || pad.text === ""}
+            onClick={pad.clear}
+          >
+            <T context="verb, empties the scratchpad">Clear</T>
           </Button>
-        ) : null}
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={!replaceable || pad.text === ""}
-          onClick={pad.clear}
-        >
-          <T context="verb, empties the scratchpad">Clear</T>
-        </Button>
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={!pad.ready || onSaveAs === undefined}
-          onClick={onSaveAs}
-        >
-          <T>Save as…</T>
-        </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={!pad.ready || onSaveAs === undefined}
+            onClick={onSaveAs}
+          >
+            <T>Save as…</T>
+          </Button>
+        </div>
       </div>
       {pad.replacedNewer ? (
         <FileSurfaceNotice>
