@@ -148,6 +148,8 @@ class ScratchpadSession {
   /** Counts pad emissions, so a save can tell what arrived while it was out. */
   private arrivals = 0;
   private mounted = false;
+  /** A Clear or Restore is running; another would clear or swap again. */
+  private replacing = false;
 
   constructor(
     readonly registry: AtomRegistry.AtomRegistry,
@@ -223,9 +225,7 @@ class ScratchpadSession {
   };
 
   readonly restorePrevious = () => {
-    void this.replace(this.source.restorePrevious, "scratchpad restore").then((restored) => {
-      if (restored) this.update({ replacedNewer: false });
-    });
+    void this.replace(this.source.restorePrevious, "scratchpad restore");
   };
 
   readonly dismissNotice = () => this.update({ replacedNewer: false });
@@ -358,23 +358,30 @@ class ScratchpadSession {
    * Saves pending edits first, so the server keeps them as the previous version. The pad is then
    * clean, so the command's own emission shows its result.
    */
-  private async replace(command: ScratchpadThreadCommand, label: string): Promise<boolean> {
-    this.flush();
-    while (this.inFlight !== null) await this.inFlight;
-    // Edits the server does not have, failing or over the cap, would be replaced and kept nowhere.
-    if (this.state.local?.dirty !== false) return false;
-    const { environmentId, threadId } = this.target;
-    const result = await runAtomCommand(
-      this.registry,
-      command,
-      { environmentId, input: { threadId } },
-      { label },
-    );
-    if (result._tag === "Failure") {
-      void reportFailure(result);
-      return false;
+  private async replace(command: ScratchpadThreadCommand, label: string) {
+    if (this.replacing) return;
+    this.replacing = true;
+    try {
+      this.flush();
+      while (this.inFlight !== null) await this.inFlight;
+      // Edits the server does not have, failing or over the cap, would be replaced and kept nowhere.
+      if (this.state.local?.dirty !== false) return;
+      const { environmentId, threadId } = this.target;
+      const result = await runAtomCommand(
+        this.registry,
+        command,
+        { environmentId, input: { threadId } },
+        { label },
+      );
+      if (result._tag === "Failure") {
+        void reportFailure(result);
+        return;
+      }
+      // The previous version is no longer the text the overwrite notice offers to restore.
+      this.update({ replacedNewer: false });
+    } finally {
+      this.replacing = false;
     }
-    return true;
   }
 
   private changeSettings(change: SettingsChange) {

@@ -6,7 +6,7 @@ import { suggestScratchpadSavePath } from "@t3tools/client-runtime/scratchpad";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
 
 import { useTheme } from "~/hooks/useTheme";
 import { fnv1a32, useDiffThemeName } from "~/lib/diffRendering";
@@ -117,6 +117,10 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
   const locked = !pad.ready || !canWrite;
   // Clear and Restore would drop edits the server does not have.
   const replaceable = !locked && pad.saveState !== "too_large" && pad.saveState !== "unsaved";
+  // The second click of a double-click would swap the text straight back.
+  const restore = (event: MouseEvent) => {
+    if (event.detail < 2) pad.restorePrevious();
+  };
   const languages = SCRATCHPAD_LANGUAGES.map((entry) => ({
     value: entry.id,
     label: m(entry.label),
@@ -162,7 +166,7 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
           </span>
         ) : null}
         {pad.hasPrevious ? (
-          <Button size="xs" variant="ghost" disabled={!replaceable} onClick={pad.restorePrevious}>
+          <Button size="xs" variant="ghost" disabled={!replaceable} onClick={restore}>
             <T>Restore previous version</T>
           </Button>
         ) : null}
@@ -189,12 +193,7 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
             <span className="min-w-0 flex-1">
               <T>Your edits replaced newer changes.</T>
             </span>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!replaceable}
-              onClick={pad.restorePrevious}
-            >
+            <Button size="xs" variant="outline" disabled={!replaceable} onClick={restore}>
               <T context="verb, brings back the text a save replaced">Restore</T>
             </Button>
             <Button
