@@ -95,15 +95,21 @@ describe("ScratchpadSaveAsDialog", () => {
     await expect.poll(() => test.save.mock.calls).toEqual([[sent(false)]]);
   });
 
-  it("an exists error asks 'Replace existing file?' and Replace re-sends with overwrite true", async () => {
+  it("a second click right after `exists` does not overwrite", async () => {
     using test = setup();
     test.save.mockReturnValueOnce(Effect.fail(exists));
+    using now = vi.spyOn(Date, "now").mockReturnValue(1_000);
     await using _screen = await render(test.dialog());
 
     await userEvent.click(button("Save"));
     await expect.element(page.getByText("Replace existing file?")).toBeVisible();
+    // Save keeps its place, so a double-click's second click lands on it, disabled.
+    await expect.element(button("Save")).toBeDisabled();
     await userEvent.click(button("Replace"));
+    expect(test.save.mock.calls).toEqual([[sent(false)]]);
 
+    now.mockReturnValue(1_400);
+    await userEvent.click(button("Replace"));
     await expect.poll(() => test.save.mock.calls).toEqual([[sent(false)], [sent(true)]]);
   });
 

@@ -44,6 +44,9 @@ import { toastManager } from "../ui/toast";
 
 const isScratchpadError = Schema.is(ScratchpadError);
 
+/** Replace ignores clicks this soon after it appears: a double-click on Save would land there. */
+const REPLACE_ARMING_MS = 400;
+
 /** The save command and the folder listing Tab completes from. */
 export interface ScratchpadSaveAsSource {
   readonly save: AtomCommand<
@@ -100,7 +103,7 @@ function SaveAsForm({
   const [path, setPath] = useState(defaultPath);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<
-    { readonly existing: string } | { readonly message: string } | null
+    { readonly existing: string; readonly shownAt: number } | { readonly message: string } | null
   >(null);
 
   // A drive letter is what tells a Windows path apart; the server rejects one elsewhere.
@@ -151,13 +154,14 @@ function SaveAsForm({
     const error = squashAtomCommandFailure(result);
     setProblem(
       isScratchpadError(error) && error.reason === "exists"
-        ? { existing: target }
+        ? { existing: target, shownAt: Date.now() }
         : { message: atomCommandFailureMessage(result, m) ?? gt`Could not save the file.` },
     );
   };
 
   // A late "exists" must not offer to replace a path that was typed since and never checked.
-  const confirming = problem !== null && "existing" in problem && problem.existing === path.trim();
+  const existing =
+    problem !== null && "existing" in problem && problem.existing === path.trim() ? problem : null;
   const message = problem !== null && "message" in problem ? problem.message : null;
   const blocked = busy || !canSave || path.trim() === "";
 
@@ -194,10 +198,23 @@ function SaveAsForm({
               setProblem(null);
             }}
           />
-          {confirming ? (
-            <p role="alert" className="text-sm">
-              <T>Replace existing file?</T>
-            </p>
+          {existing !== null ? (
+            <div className="flex items-center gap-2">
+              <p role="alert" className="text-sm">
+                <T>Replace existing file?</T>
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={blocked}
+                onClick={() => {
+                  if (Date.now() - existing.shownAt >= REPLACE_ARMING_MS) void submit(true);
+                }}
+              >
+                <T>Replace</T>
+              </Button>
+            </div>
           ) : message === null ? null : (
             <p role="alert" className="text-destructive text-sm">
               {message}
@@ -209,21 +226,10 @@ function SaveAsForm({
         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
           <T>Cancel</T>
         </Button>
-        {confirming ? (
-          <Button
-            key="replace"
-            type="button"
-            variant="destructive"
-            disabled={blocked}
-            onClick={() => void submit(true)}
-          >
-            <T>Replace</T>
-          </Button>
-        ) : (
-          <Button key="save" type="submit" disabled={blocked}>
-            <T context="verb, writes the scratchpad to a file">Save</T>
-          </Button>
-        )}
+        {/* Stays put while Replace is offered, so a double-click cannot reach Replace here. */}
+        <Button type="submit" disabled={blocked || existing !== null}>
+          <T context="verb, writes the scratchpad to a file">Save</T>
+        </Button>
       </DialogFooter>
     </form>
   );
