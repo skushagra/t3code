@@ -117,16 +117,23 @@ it.effect(
     }).pipe(provide),
 );
 
-it.effect("appendAsAgent adds text at the end and keeps the previous version", () =>
-  Effect.gen(function* () {
-    const pads = yield* ScratchpadService;
-    yield* pads.writeAsUser({ threadId, content: "start", baseRevision: EMPTY_REVISION });
-    yield* pads.setSettings({ threadId, agentAccess: true });
-    yield* pads.appendAsAgent({ threadId, text: " end" });
-    assert.strictEqual((yield* pads.read(threadId)).content, "start\n end");
-    yield* pads.restorePrevious(threadId);
-    assert.strictEqual((yield* pads.read(threadId)).content, "start");
-  }).pipe(provide),
+it.effect(
+  "appendAsAgent adds text at the end and leaves the previous version an agent replace kept",
+  () =>
+    Effect.gen(function* () {
+      const pads = yield* ScratchpadService;
+      const mine = yield* pads.writeAsUser({
+        threadId,
+        content: "mine",
+        baseRevision: EMPTY_REVISION,
+      });
+      yield* pads.setSettings({ threadId, agentAccess: true });
+      yield* pads.writeAsAgent({ threadId, content: "agent", expectedRevision: mine.revision });
+      yield* pads.appendAsAgent({ threadId, text: " end" });
+      assert.strictEqual((yield* pads.read(threadId)).content, "agent\n end");
+      yield* pads.restorePrevious(threadId);
+      assert.strictEqual((yield* pads.read(threadId)).content, "mine");
+    }).pipe(provide),
 );
 
 it.effect("appendAsAgent adds no second newline, and none to an empty pad", () =>
@@ -135,7 +142,8 @@ it.effect("appendAsAgent adds no second newline, and none to an empty pad", () =
     yield* pads.setSettings({ threadId, agentAccess: true });
     yield* pads.appendAsAgent({ threadId, text: "one\n" });
     yield* pads.appendAsAgent({ threadId, text: "two" });
-    assert.strictEqual((yield* pads.read(threadId)).content, "one\ntwo");
+    const state = yield* pads.read(threadId);
+    assert.deepStrictEqual([state.content, state.hasPrevious], ["one\ntwo", false]);
   }).pipe(provide),
 );
 

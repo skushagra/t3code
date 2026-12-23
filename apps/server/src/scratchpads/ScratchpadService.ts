@@ -245,8 +245,10 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** `keep` copies the replaced text to the previous version; an append replaces nothing. */
   const agentWrite = (
     threadId: ThreadId,
+    keep: boolean,
     next: (current: string) => Effect.Effect<string, ScratchpadError>,
   ) =>
     lock.withPermit(
@@ -263,7 +265,7 @@ const make = Effect.gen(function* () {
           if (content === current) return result;
           yield* requireWithinCap(content);
           yield* touchRow(threadId);
-          yield* keepPrevious(threadId, current);
+          if (keep) yield* keepPrevious(threadId, current);
           yield* writeText(threadId, content);
           yield* PubSub.publish(changes, threadId);
           return result;
@@ -275,7 +277,7 @@ const make = Effect.gen(function* () {
   const writeAsAgent: ScratchpadService["Service"]["writeAsAgent"] = Effect.fn(
     "ScratchpadService.writeAsAgent",
   )(function* ({ threadId, content, expectedRevision }) {
-    return yield* agentWrite(threadId, (current) =>
+    return yield* agentWrite(threadId, true, (current) =>
       sha256(current) === expectedRevision
         ? Effect.succeed(content)
         : Effect.fail(fail("conflict", "The scratchpad changed. Read it again before writing.")),
@@ -285,7 +287,7 @@ const make = Effect.gen(function* () {
   const appendAsAgent: ScratchpadService["Service"]["appendAsAgent"] = Effect.fn(
     "ScratchpadService.appendAsAgent",
   )(function* ({ threadId, text }) {
-    return yield* agentWrite(threadId, (current) => {
+    return yield* agentWrite(threadId, false, (current) => {
       // Keeps an appended note off the last line.
       const separator = text === "" || current === "" || current.endsWith("\n") ? "" : "\n";
       return Effect.succeed(current + separator + text);
