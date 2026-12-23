@@ -285,6 +285,10 @@ describe("ScratchpadPanel", () => {
     using test = setup();
     await using screen = await render(test.highlightedPanel());
     await test.emit(threadA, "hello", "rev-1");
+    // The editor opens once the highlighting workers start, which is slow on a busy machine.
+    await expect
+      .poll(() => editor()?.getAttribute("contenteditable"), { timeout: 10_000 })
+      .toBe("true");
     await showsText("hello");
     await focusEnd();
 
