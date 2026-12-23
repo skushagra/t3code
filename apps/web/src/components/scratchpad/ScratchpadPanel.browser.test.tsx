@@ -14,6 +14,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { act, fakeTimers, render } from "../../../test/render";
 import { isMacPlatform } from "~/lib/utils";
+import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { ScratchpadView } from "./ScratchpadPanel";
 import { type ScratchpadSource, useScratchpadController } from "./useScratchpadController";
 
@@ -56,6 +57,14 @@ function setup() {
     panel: (threadId = threadA, canWrite = true) => (
       <RegistryContext.Provider value={registry}>
         <Pad threadId={threadId} source={source} canWrite={canWrite} />
+      </RegistryContext.Provider>
+    ),
+    /** With the app's highlighting workers, which the editor waits for before it opens. */
+    highlightedPanel: () => (
+      <RegistryContext.Provider value={registry}>
+        <DiffWorkerPoolProvider>
+          <Pad threadId={threadA} source={source} canWrite />
+        </DiffWorkerPoolProvider>
       </RegistryContext.Provider>
     ),
     emit: (
@@ -114,6 +123,11 @@ async function focusEnd() {
     isMacPlatform(navigator.platform) ? "{Meta>}{ArrowDown}{/Meta}" : "{Control>}{End}{/Control}",
   );
 }
+
+const undo = () =>
+  userEvent.keyboard(
+    isMacPlatform(navigator.platform) ? "{Meta>}z{/Meta}" : "{Control>}z{/Control}",
+  );
 
 const sent = (threadId: ThreadId, content: string, baseRevision: string) => ({
   environmentId,
@@ -265,6 +279,26 @@ describe("ScratchpadPanel", () => {
     await expect
       .poll(() => test.restore.mock.calls)
       .toEqual([[{ environmentId, input: { threadId: threadA } }]]);
+  });
+
+  it("Undo in the editor brings back the text Clear removed, and saves it", async () => {
+    using test = setup();
+    await using screen = await render(test.highlightedPanel());
+    await test.emit(threadA, "hello", "rev-1");
+    await showsText("hello");
+    await focusEnd();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    // The server's state after Clear.
+    await test.emit(threadA, "", "rev-cleared", true);
+    await expect.poll(() => editor()?.textContent ?? "").not.toContain("hello");
+    await focusEnd();
+    await undo();
+
+    await showsText("hello");
+    await expect
+      .poll(() => test.write.mock.calls)
+      .toEqual([[sent(threadA, "hello", "rev-cleared")]]);
   });
 
   it("a sharing switch toggled back settles without a reply, so a later change from elsewhere shows", async () => {

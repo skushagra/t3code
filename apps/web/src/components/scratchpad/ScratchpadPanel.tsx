@@ -109,8 +109,16 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
     setShown(padFile(chatKey, pad.text, lang));
   }
   const { ready: highlighted, onPostRender } = useEditableAfterHighlight(shown);
+  // An open editor takes a new file as one undoable edit, so Undo brings back what Clear,
+  // Restore or a remote update replaced; only opening, or a new language, waits for the
+  // workers. Empty text has nothing to highlight.
+  const [openLang, setOpenLang] = useState<string | null>(null);
   // Losing write access mid-edit keeps the editor open until the edits are saved.
-  const editing = highlighted && (canWrite || pad.saveState !== "saved");
+  const editing =
+    pad.ready &&
+    (canWrite || pad.saveState !== "saved") &&
+    (openLang === lang || highlighted || shown.contents === "");
+  if ((editing ? lang : null) !== openLang) setOpenLang(editing ? lang : null);
   // A read-only editor shows `shown`, which typing never updates; it must not start from stale
   // text when it opens again.
   if (!editing && shown.contents !== pad.text) setShown(padFile(chatKey, pad.text, lang));
