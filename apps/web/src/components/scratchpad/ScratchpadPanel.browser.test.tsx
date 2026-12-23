@@ -58,7 +58,13 @@ function setup() {
         <Pad threadId={threadId} source={source} canWrite={canWrite} />
       </RegistryContext.Provider>
     ),
-    emit: (threadId: ThreadId, content: string, revision: string, hasPrevious = false) =>
+    emit: (
+      threadId: ThreadId,
+      content: string,
+      revision: string,
+      hasPrevious = false,
+      agentAccess = false,
+    ) =>
       act(() =>
         registry.set(
           pads(threadId),
@@ -67,7 +73,7 @@ function setup() {
             content,
             revision,
             language: "markdown",
-            agentAccess: false,
+            agentAccess,
             savePath: null,
             hasPrevious,
           }),
@@ -259,6 +265,25 @@ describe("ScratchpadPanel", () => {
     await expect
       .poll(() => test.restore.mock.calls)
       .toEqual([[{ environmentId, input: { threadId: threadA } }]]);
+  });
+
+  it("a sharing switch toggled back settles without a reply, so a later change from elsewhere shows", async () => {
+    using test = setup();
+    await using screen = await render(test.panel());
+    await test.emit(threadA, "hello", "rev-1");
+    const share = screen.getByRole("switch", { name: "Share with agent" });
+    // Unstyled here, so the switch has no size to click; the keyboard toggles it the same way.
+    share.element().focus();
+    await userEvent.keyboard(" ");
+    await expect.element(share).toBeChecked();
+    await userEvent.keyboard(" ");
+    await expect.element(share).not.toBeChecked();
+
+    // The server sends nothing for the two toggles, which left the pad as it was; then
+    // another window shares it.
+    await test.emit(threadA, "hello", "rev-1", false, true);
+
+    await expect.element(share).toBeChecked();
   });
 
   it("an agent write that lands after the user's save but before its response is shown once the save confirms", async () => {

@@ -68,6 +68,12 @@ export interface ScratchpadController {
   readonly dismissNotice: () => void;
 }
 
+/** A setting chosen here. Once the server has `landed` it, any later pad state is as new. */
+interface PendingSetting<A> {
+  readonly value: A;
+  readonly landed: boolean;
+}
+
 interface SessionState {
   readonly local: ScratchpadLocal | null;
   readonly remote: ScratchpadState | null;
@@ -76,9 +82,14 @@ interface SessionState {
   readonly failed: boolean;
   readonly replacedNewer: boolean;
   /** Settings chosen here that the pad has not reflected back yet. */
-  readonly language: string | null;
-  readonly agentAccess: boolean | null;
+  readonly language: PendingSetting<string> | null;
+  readonly agentAccess: PendingSetting<boolean> | null;
 }
+
+type SettingsChange = { readonly language: string } | { readonly agentAccess: boolean };
+
+const settle = <A>(pending: PendingSetting<A> | null, value: A) =>
+  pending === null || pending.landed || pending.value === value ? null : pending;
 
 interface EnvironmentInput<I> {
   readonly environmentId: EnvironmentId;
@@ -234,8 +245,8 @@ class ScratchpadSession {
       remote,
       local,
       tooLarge: overCap(local.text),
-      language: this.state.language === remote.language ? null : this.state.language,
-      agentAccess: this.state.agentAccess === remote.agentAccess ? null : this.state.agentAccess,
+      language: settle(this.state.language, remote.language),
+      agentAccess: settle(this.state.agentAccess, remote.agentAccess),
     });
     // Left-over edits wait for the first read, so the read cannot arrive after their save and
     // be taken for an agent's later write.
@@ -366,10 +377,14 @@ class ScratchpadSession {
     return true;
   }
 
-  private changeSettings(
-    change: { readonly language: string } | { readonly agentAccess: boolean },
-  ) {
-    this.update(change);
+  private changeSettings(change: SettingsChange) {
+    const key = "language" in change ? "language" : "agentAccess";
+    const patch = (landed: boolean | null): Partial<SessionState> =>
+      "language" in change
+        ? { language: landed === null ? null : { value: change.language, landed } }
+        : { agentAccess: landed === null ? null : { value: change.agentAccess, landed } };
+    this.update(patch(false));
+    const chosen = this.state[key];
     const { environmentId, threadId } = this.target;
     void runAtomCommand(
       this.registry,
@@ -377,15 +392,16 @@ class ScratchpadSession {
       { environmentId, input: { threadId, ...change } },
       { label: "scratchpad settings" },
     ).then((result) => {
-      if (result._tag === "Success") return;
-      // Shows the pad's own setting again, unless a newer choice replaced this one.
-      if ("language" in change && this.state.language === change.language) {
-        this.update({ language: null });
+      // A newer choice replaced this one; its own command settles it.
+      if (this.state[key] !== chosen) return;
+      if (result._tag === "Failure") {
+        this.update(patch(null));
+        void reportFailure(result);
+        return;
       }
-      if ("agentAccess" in change && this.state.agentAccess === change.agentAccess) {
-        this.update({ agentAccess: null });
-      }
-      void reportFailure(result);
+      // The pad never sends a state equal to the last one, so a choice it already shows gets
+      // no reply.
+      this.update(patch(this.state.remote?.[key] === chosen?.value ? null : true));
     });
   }
 }
@@ -422,8 +438,8 @@ export function useScratchpadController(
   return {
     ready: local !== null,
     text: local?.text ?? "",
-    language: state.language ?? remote?.language ?? SCRATCHPAD_DEFAULT_LANGUAGE,
-    agentAccess: state.agentAccess ?? remote?.agentAccess ?? false,
+    language: state.language?.value ?? remote?.language ?? SCRATCHPAD_DEFAULT_LANGUAGE,
+    agentAccess: state.agentAccess?.value ?? remote?.agentAccess ?? false,
     hasPrevious: remote?.hasPrevious ?? false,
     savePath: remote?.savePath ?? null,
     saveState,

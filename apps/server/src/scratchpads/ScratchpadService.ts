@@ -37,6 +37,14 @@ const fail = (reason: ScratchpadError["reason"], message: string, cause?: unknow
 
 const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 
+// The revision stands for the text, so this compares states without comparing up to 1 MB.
+const sameState = (a: ScratchpadState, b: ScratchpadState) =>
+  a.revision === b.revision &&
+  a.language === b.language &&
+  a.agentAccess === b.agentAccess &&
+  a.savePath === b.savePath &&
+  a.hasPrevious === b.hasPrevious;
+
 const requireWithinCap = (content: string) =>
   Buffer.byteLength(content, "utf8") > SCRATCHPAD_MAX_BYTES
     ? Effect.fail(fail("too_large", "The scratchpad holds at most 1 MB."))
@@ -138,10 +146,12 @@ const make = Effect.gen(function* () {
         return Stream.concat(
           Stream.fromEffect(read(threadId)),
           Stream.fromSubscription(subscription).pipe(
-            Stream.filter((changed) => changed === threadId),
+            // Each batch holds every change queued since the last read: one read covers them.
+            Stream.chunks,
+            Stream.filter((batch) => batch.includes(threadId)),
             Stream.mapEffect(() => read(threadId)),
           ),
-        );
+        ).pipe(Stream.changesWith(sameState));
       }),
     );
 
@@ -342,7 +352,7 @@ export class ScratchpadService extends Context.Service<
   ScratchpadService,
   {
     readonly read: (threadId: ThreadId) => Effect.Effect<ScratchpadState, ScratchpadError>;
-    /** The current state, then the state after every change to this thread's pad. */
+    /** The current state, then each changed state of this thread's pad. */
     readonly subscribe: (threadId: ThreadId) => Stream.Stream<ScratchpadState, ScratchpadError>;
     /** Always lands; newer text it replaces is kept as the previous version. */
     readonly writeAsUser: (

@@ -290,7 +290,7 @@ it.effect(
 );
 
 it.effect(
-  "subscribe emits the current state and then the state after a write to that thread only",
+  "subscribe emits the current state and then the state after a write to that thread only, never the same state twice",
   () =>
     Effect.gen(function* () {
       const pads = yield* ScratchpadService;
@@ -302,6 +302,9 @@ it.effect(
         Effect.forkChild,
       );
       yield* Deferred.await(first);
+      // Both publish a change that leaves the state as it was.
+      yield* pads.setSettings({ threadId, language: "markdown" });
+      yield* pads.clear(threadId);
       yield* pads.writeAsUser({
         threadId: ThreadId.make("other"),
         content: "no",
