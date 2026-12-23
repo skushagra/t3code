@@ -276,6 +276,13 @@ it.effect(
       assert.strictEqual(saved.path, target);
       assert.strictEqual(yield* fs.readFileString(target), "stored");
       assert.strictEqual((yield* pads.read(threadId)).savePath, target);
+      if (HostProcess.Platform.defaultValue() !== "win32") {
+        // An export is an ordinary file: 0644 less the umask, unlike the owner-only pad files.
+        const ordinary = path.join(baseDir, "ordinary");
+        yield* fs.writeFileString(ordinary, "", { mode: 0o644 });
+        const mode = (file: string) => Effect.map(fs.stat(file), (info) => info.mode & 0o777);
+        assert.strictEqual(yield* mode(target), yield* mode(ordinary));
+      }
 
       const exists = yield* pads
         .saveAs({ threadId, path: target, overwrite: false })

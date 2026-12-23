@@ -75,8 +75,8 @@ const make = Effect.gen(function* () {
   const readText = (threadId: ThreadId) =>
     Effect.map(readIfExists(textPath(threadId)), (text) => text ?? "");
 
-  const writeFile = (filePath: string, contents: string) =>
-    writeFileStringAtomically({ filePath, contents }).pipe(
+  const writeFile = (filePath: string, contents: string, newFileMode?: number) =>
+    writeFileStringAtomically({ filePath, contents, newFileMode }).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
@@ -244,7 +244,8 @@ const make = Effect.gen(function* () {
           if (!input.overwrite && (yield* fs.exists(target))) {
             return yield* fail("exists", `A file already exists at ${target}.`);
           }
-          yield* writeFile(target, input.content ?? (yield* readText(input.threadId)));
+          // An export is the user's own file, so not owner-only like the pads.
+          yield* writeFile(target, input.content ?? (yield* readText(input.threadId)), 0o644);
           yield* touchRow(input.threadId);
           yield* sql`UPDATE fork_scratchpads SET save_path = ${target}
             WHERE thread_id = ${input.threadId}`;
