@@ -6,11 +6,12 @@ import { suggestScratchpadSavePath } from "@t3tools/client-runtime/scratchpad";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, useRef, useState } from "react";
 
 import { useTheme } from "~/hooks/useTheme";
 import { fnv1a32, useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
@@ -22,9 +23,6 @@ import { Switch } from "../ui/switch";
 import { SCRATCHPAD_LANGUAGES, scratchpadLanguage } from "./scratchpadLanguages";
 import { ScratchpadSaveAsDialog } from "./ScratchpadSaveAsDialog";
 import { type ScratchpadController, useScratchpadController } from "./useScratchpadController";
-
-const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
-  new Editor(editorType, options, editStateKey);
 
 const padFile = (chatKey: string, contents: string, lang: SupportedLanguages): FileContents => ({
   name: "scratchpad",
@@ -129,6 +127,28 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
   const restore = (event: MouseEvent) => {
     if (event.detail < 2) pad.restorePrevious();
   };
+  const editorRef = useRef<Pick<Editor, "focus" | "getText"> | null>(null);
+  const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) => {
+    const created = new Editor(editorType, options, editStateKey);
+    editorRef.current = created;
+    return created;
+  };
+  // The editor's text area ends at the last line, so a click in the space below would miss it;
+  // put the caret at the end instead, as code editors do.
+  const focusEndBelowText = (event: MouseEvent<HTMLDivElement>) => {
+    const editor = editorRef.current;
+    if (!editing || editor === null || event.button !== 0) return;
+    const text = event.currentTarget
+      .querySelector("diffs-container")
+      ?.shadowRoot?.querySelector("[data-content]");
+    if (!text || event.clientY <= text.getBoundingClientRect().bottom) return;
+    event.preventDefault();
+    const contents = editor.getText();
+    editor.focus({
+      lineNumber: contents.split("\n").length,
+      character: contents.length - contents.lastIndexOf("\n") - 1,
+    });
+  };
   const languages = SCRATCHPAD_LANGUAGES.map((entry) => ({
     value: entry.id,
     label: m(entry.label),
@@ -228,28 +248,33 @@ function ScratchpadSurface({ pad, canWrite, chatKey, onSaveAs }: ScratchpadViewP
       ) : null}
       {pad.ready ? (
         <EditProvider createEditor={createEditor}>
-          <Virtualizer
-            className="min-h-0 flex-1 overflow-auto"
-            config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+          <div
+            className={cn("flex min-h-0 flex-1 flex-col", editing && "cursor-text")}
+            onMouseDown={focusEndBelowText}
           >
-            <File
-              file={shown}
-              edit={editing}
-              onEditChange={({ file }) => {
-                setHeld(file.contents);
-                pad.onTextChange(file.contents);
-              }}
-              options={{
-                disableFileHeader: true,
-                overflow: "wrap",
-                theme: diffThemeName,
-                preferredHighlighter: PREFERRED_HIGHLIGHTER,
-                themeType: resolvedTheme,
-                onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
-              }}
-              className="min-h-full"
-            />
-          </Virtualizer>
+            <Virtualizer
+              className="min-h-0 flex-1 overflow-auto"
+              config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+            >
+              <File
+                file={shown}
+                edit={editing}
+                onEditChange={({ file }) => {
+                  setHeld(file.contents);
+                  pad.onTextChange(file.contents);
+                }}
+                options={{
+                  disableFileHeader: true,
+                  overflow: "wrap",
+                  theme: diffThemeName,
+                  preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                  themeType: resolvedTheme,
+                  onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
+                }}
+                className="min-h-full"
+              />
+            </Virtualizer>
+          </div>
         </EditProvider>
       ) : null}
     </div>
