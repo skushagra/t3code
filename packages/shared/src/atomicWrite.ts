@@ -20,13 +20,14 @@ const CHUNK_WRITE_LENGTH = 1 << 20;
 
 export const ATOMIC_WRITE_TEMP_PREFIX = "t3-write-";
 
-// Saves keep the replaced file's mode and create new files owner-only; chmod, since the umask narrows an open mode.
+// Saves keep the replaced file's mode and create new files owner-only, unless given a mode for
+// new files; chmod, since the umask narrows an open mode.
 const replacedMode = (fs: FileSystem.FileSystem, targetPath: string) =>
   fs.stat(targetPath).pipe(
-    Effect.map((info) => info.mode & 0o777),
+    Effect.map((info): number | undefined => info.mode & 0o777),
     Effect.catchIf(
       (error) => error.reason._tag === "NotFound",
-      () => Effect.succeed(0o600),
+      () => Effect.void,
     ),
   );
 
@@ -34,6 +35,8 @@ const replacedMode = (fs: FileSystem.FileSystem, targetPath: string) =>
 export const writeFileStringAtomically = (input: {
   readonly filePath: string;
   readonly contents: string | Iterable<string>;
+  /** Mode of a file this creates, less the umask. Owner-only when unset. */
+  readonly newFileMode?: number | undefined;
 }) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -59,7 +62,7 @@ export const writeFileStringAtomically = (input: {
       // Closed before the rename, which Windows refuses for open files.
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const file = yield* fs.open(tempPath, { flag: "w" });
+          const file = yield* fs.open(tempPath, { flag: "w", mode: input.newFileMode });
           const encoder = new TextEncoder();
           const contents = input.contents;
           if (typeof contents === "string") {
@@ -78,7 +81,10 @@ export const writeFileStringAtomically = (input: {
             if (batchLength > 0) yield* file.writeAll(encoder.encode(batch.join("")));
           }
           if (platform !== "win32") {
-            yield* fs.chmod(tempPath, yield* replacedMode(fs, targetPath));
+            const mode =
+              (yield* replacedMode(fs, targetPath)) ??
+              (input.newFileMode === undefined ? 0o600 : undefined);
+            if (mode !== undefined) yield* fs.chmod(tempPath, mode);
           }
           yield* file.sync;
         }),

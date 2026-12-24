@@ -2948,6 +2948,7 @@ export default function ChatView(props: ChatViewProps) {
     activateRightPanelSurfaceStable,
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
+    addScratchpadSurfaceStable,
     addFilesSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
@@ -4094,6 +4095,10 @@ export default function ChatView(props: ChatViewProps) {
             : undefined,
       }}
       issuesSupported={serverConfig?.environment.capabilities.issues === true}
+      scratchpad={{
+        threadTitle: activeThread.title,
+        projectRoot: activeProjectIsScratch ? null : (activeProject?.workspaceRoot ?? null),
+      }}
       files={{
         projectId: activeProject?.id,
         projectName: activeProject?.title ?? null,
@@ -4920,6 +4925,7 @@ export default function ChatView(props: ChatViewProps) {
           surfaces={renderedRightPanelSurfaces}
           selectionScope={activeThreadKey}
           environmentId={activeThreadRef.environmentId}
+          threadId={activeThreadRef.threadId}
           activeSurfaceId={renderedRightPanelSurface?.id ?? null}
           pendingSurfaceIds={pendingFileSurfaceIds}
           terminalLabelsById={activeTerminalLabelsById}
@@ -4953,6 +4959,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
+          onAddScratchpad={addScratchpadSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
@@ -4962,6 +4969,7 @@ export default function ChatView(props: ChatViewProps) {
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
+          scratchpadAvailable={isServerThread}
           subagentsAvailable={subagentsSurfaceAvailable}
           subagentsStatus={subagentsTabStatus}
           sideChatAvailable={sideChat.available}

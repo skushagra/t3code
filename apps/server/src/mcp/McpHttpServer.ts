@@ -90,6 +90,8 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { SpaceToolkit } from "./toolkits/space/tools.ts";
 import * as SpaceHandlers from "./toolkits/space/handlers.ts";
+import { ScratchpadToolkit } from "./toolkits/scratchpad/tools.ts";
+import * as ScratchpadHandlers from "./toolkits/scratchpad/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
@@ -1657,6 +1659,11 @@ const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.
 
 const layerSpaceToolkit = servedToolkitRegistration(SpaceToolkit, SpaceHandlers.layer);
 
+const layerScratchpadToolkit = servedToolkitRegistration(
+  ScratchpadToolkit,
+  ScratchpadHandlers.layer,
+);
+
 // Only the unreleased Nitro app can place these widgets, so agents see the tools behind a flag.
 const layerHomeWidgetToolkit = Layer.unwrap(
   Effect.map(Effect.serviceOption(FeatureFlags.FeatureFlags), (flags) =>
@@ -1753,6 +1760,7 @@ export const layerTools = Layer.mergeAll(
   layerEnvironmentToolkit,
   layerThemeToolkit,
   layerSpaceToolkit,
+  layerScratchpadToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,

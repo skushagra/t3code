@@ -7758,6 +7758,7 @@
   "3b14d39c5094189f": "Elementos vinculados",
   "1764defd1d3b1deb": "Dispositivo",
   "c3117cc485d775d5": "Mira un simulador de iOS o un emulador de Android.",
+  "76eb6d4a062b92f5": "Scratchpad",
   "e00d3a5841d2ccdc": "Haz una pregunta aparte mientras este hilo sigue trabajando.",
   "39727ba5f67a4a40": ["Hilo en ", ["label"]],
   "f95dc5670367329e": "necesita aprobación",
@@ -19153,6 +19154,21 @@
   "7be755d463d8e89c": "Colores del diff",
   "8093a166374c3111": "Animaciones de paneles",
   "4289aa2fe13992f5": "Idioma",
+  "2f1e8bcecafd5a7c": "Share with agent",
+  "ab4abf4e5a6f6057": "Not saved",
+  "5def23dcc6fabb92": "Restore previous version",
+  "d4f6ec37a2ffba91": "Clear",
+  "752f285c682a26ba": "Save as…",
+  "70012d3a14fb9c02": "Your edits replaced newer changes.",
+  "648878caaa36ec7e": "Restore",
+  "2c57a761e6b7aec8": "Too large to keep (1 MB max). Trim it or Save as a file.",
+  "c836b5c960a86eb5": ["Saved to ", ["path"]],
+  "4ff4f1213b1a25b1": "Could not save the file.",
+  "9a7e54995f772f1b": "Save scratchpad as",
+  "23158ae6eacf4736": "File path",
+  "648fafb6d8fb01d6": "Replace existing file?",
+  "b7088cd1c566d9c9": "Replace",
+  "17680d26e3f0f42c": "Save",
   "3ac964c639e5b2de": "Formato de hora",
   "652e3e4292197762": "Solo cuando un hilo te necesita",
   "6a994710fa6038b8": "Notificaciones en la app",
@@ -23445,6 +23461,7 @@
   "0419a86dcbff1088": "beta popout emergente separar flotante independiente hilo ventana",
   "1157f537c401b4c1": "Mostrar subagentes",
   "812a2837be6f89a7": "Este hilo aún no tiene subagentes.",
+  "9405e66c6c44feae": "Send a message first",
   "af78759c2937cec5": "Aún no hay subagentes en este hilo.",
   "9a471246c0b75e69": "Subagentes",
   "87c43dba480dd8e0": "Sigue y abre los subagentes en ejecución de este hilo.",
@@ -24020,5 +24037,46 @@
         "other": ["Tried to delete workspaces ", ["count"], " times"]
       }
     ]
-  ]
+  ],
+  "7d14a667e89aecfb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the scratchpad ", ["count"], " time"],
+        "other": ["Read the scratchpad ", ["count"], " times"]
+      }
+    ]
+  ],
+  "cf8a394db2971f8a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the scratchpad ", ["count"], " time"],
+        "other": ["Tried to read the scratchpad ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8440053211b70539": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Changed the scratchpad ", ["count"], " time"],
+        "other": ["Changed the scratchpad ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a6d9341c6d92ff15": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to change the scratchpad ", ["count"], " time"],
+        "other": ["Tried to change the scratchpad ", ["count"], " times"]
+      }
+    ]
+  ],
+  "773c4031e872a606": "Open scratchpad"
 }

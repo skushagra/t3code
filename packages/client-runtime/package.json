@@ -276,6 +276,10 @@
       "types": "./src/rpc/index.ts",
       "default": "./src/rpc/index.ts"
     },
+    "./scratchpad": {
+      "types": "./src/scratchpad.ts",
+      "default": "./src/scratchpad.ts"
+    },
     "./state/spaces": {
       "types": "./src/state/spaces.ts",
       "default": "./src/state/spaces.ts"

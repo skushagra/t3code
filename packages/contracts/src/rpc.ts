@@ -514,6 +514,16 @@ import {
   SpaceSubscribeInput,
 } from "./space.ts";
 import {
+  ScratchpadError,
+  ScratchpadSaveAsInput,
+  ScratchpadSaveAsResult,
+  ScratchpadSettingsInput,
+  ScratchpadState,
+  ScratchpadThreadInput,
+  ScratchpadWriteInput,
+  ScratchpadWriteResult,
+} from "./scratchpad.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -737,6 +747,12 @@ export const WS_METHODS = {
   spacesDelete: "spaces.delete",
   spacesAssignProjects: "spaces.assignProjects",
   spacesAssignThreads: "spaces.assignThreads",
+  scratchpadSubscribe: "scratchpad.subscribe",
+  scratchpadWrite: "scratchpad.write",
+  scratchpadClear: "scratchpad.clear",
+  scratchpadRestorePrevious: "scratchpad.restorePrevious",
+  scratchpadSetSettings: "scratchpad.setSettings",
+  scratchpadSaveAs: "scratchpad.saveAs",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2781,6 +2797,45 @@ const WsSpacesAssignThreadsRpc = Rpc.make(WS_METHODS.spacesAssignThreads, {
   error: SpaceRpcError,
 });
 
+const ScratchpadRpcError = Schema.Union([ScratchpadError, EnvironmentAuthorizationError]);
+
+const WsScratchpadSubscribeRpc = Rpc.make(WS_METHODS.scratchpadSubscribe, {
+  payload: ScratchpadThreadInput,
+  success: ScratchpadState,
+  error: ScratchpadRpcError,
+  stream: true,
+});
+
+const WsScratchpadWriteRpc = Rpc.make(WS_METHODS.scratchpadWrite, {
+  payload: ScratchpadWriteInput,
+  success: ScratchpadWriteResult,
+  error: ScratchpadRpcError,
+});
+
+const WsScratchpadClearRpc = Rpc.make(WS_METHODS.scratchpadClear, {
+  payload: ScratchpadThreadInput,
+  success: Schema.Void,
+  error: ScratchpadRpcError,
+});
+
+const WsScratchpadRestorePreviousRpc = Rpc.make(WS_METHODS.scratchpadRestorePrevious, {
+  payload: ScratchpadThreadInput,
+  success: Schema.Void,
+  error: ScratchpadRpcError,
+});
+
+const WsScratchpadSetSettingsRpc = Rpc.make(WS_METHODS.scratchpadSetSettings, {
+  payload: ScratchpadSettingsInput,
+  success: Schema.Void,
+  error: ScratchpadRpcError,
+});
+
+const WsScratchpadSaveAsRpc = Rpc.make(WS_METHODS.scratchpadSaveAs, {
+  payload: ScratchpadSaveAsInput,
+  success: ScratchpadSaveAsResult,
+  error: ScratchpadRpcError,
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2951,6 +3006,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsSpacesDeleteRpc,
   WsSpacesAssignProjectsRpc,
   WsSpacesAssignThreadsRpc,
+  WsScratchpadSubscribeRpc,
+  WsScratchpadWriteRpc,
+  WsScratchpadClearRpc,
+  WsScratchpadRestorePreviousRpc,
+  WsScratchpadSetSettingsRpc,
+  WsScratchpadSaveAsRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,

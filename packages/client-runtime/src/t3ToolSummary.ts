@@ -1689,6 +1689,52 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "scratchpad-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read the scratchpad ${{ count }} time`,
+                other: part`Read the scratchpad ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read the scratchpad ${{ count }} time`,
+                other: part`Tried to read the scratchpad ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "scratchpad-write": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Changed the scratchpad ${{ count }} time`,
+                other: part`Changed the scratchpad ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to change the scratchpad ${{ count }} time`,
+                other: part`Tried to change the scratchpad ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "widget-list": {
       const count = selected.length;
       label = done
